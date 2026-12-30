@@ -2,14 +2,15 @@ import { once } from 'node:events';
 import WebSocket from 'ws';
 import { createServer } from '../../src/server/server.ts';
 import { PROTOCOL_VERSION, type ClientMsg, type ServerMsg } from '../../src/shared/protocol.ts';
-import type { RoomState } from '../../src/shared/types.ts';
+import type { Action } from '../../src/shared/types.ts';
+import type { World } from '../../src/shared/types.ts';
 
 export type Msg<T extends ServerMsg['t']> = Extract<ServerMsg, { t: T }>;
 export type TestServer = Awaited<ReturnType<typeof startTestServer>>;
 export type TestClient = ReturnType<typeof wrap>;
 
 export async function startTestServer(opts: {
-  newRoom?: (now: number) => RoomState; dbPath?: string; allowedOrigins?: string[]; staticDir?: string; start?: number;
+  newRoom?: (now: number) => World; dbPath?: string; allowedOrigins?: string[]; staticDir?: string; start?: number;
 } = {}) {
   let time = opts.start ?? 0;
   const clock = { now: () => time, step: (ms: number) => void (time += ms) };
@@ -43,11 +44,14 @@ function wrap(ws: WebSocket) {
     }
   }
   const send = (msg: ClientMsg) => ws.send(JSON.stringify(msg));
+  let seq = 0;
+  const act = (action: Action, run = 0, as = ++seq) => send({ t: 'action', seq: as, run, action });
 
   return {
     ws,
     next,
     send,
+    act,
     queued: (type: ServerMsg['t']) => queue.filter((m) => m.t === type),
     /** Resolves once the server has handled everything sent before it. */
     async barrier() {

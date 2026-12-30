@@ -1,12 +1,15 @@
 import type { WebSocket } from 'ws';
-import type { ClientMsg, ServerMsg } from '../shared/protocol.ts';
-import { advance, apply, join, leave } from '../shared/sim.ts';
-import type { GameEvent, PlayerId, RoomState } from '../shared/types.ts';
+import { starAt } from '../shared/map.ts';
+import type { ClientMsg, Delta, ServerMsg } from '../shared/protocol.ts';
+import { advance, apply, join, leave, mergeChanges, newChanges } from '../shared/sim.ts';
+import type { GameEvent, PlayerId, World } from '../shared/types.ts';
 import { hashToken, newPlayerId, newToken } from './identity.ts';
 import { TokenBucket } from './limits.ts';
 
 const MAX_CONNECTED = 6;
-const SNAPSHOT_EVERY_MS = 2000;
+const HEARTBEAT_MS = 2000;
+/** A socket holding more than this gets no more deltas until it has drained, then the whole world. */
+const BACKLOG_BYTES = 1_000_000;
 
 export interface Connection {
   ws: WebSocket;
@@ -14,9 +17,12 @@ export interface Connection {
   x: number;
   y: number;
   drag: number | null;
+  behind: boolean;
 }
 
-interface Buckets { harvest: TokenBucket; action: TokenBucket; presence: TokenBucket; social: TokenBucket }
+interface Buckets {
+  click: TokenBucket; action: TokenBucket; presence: TokenBucket; social: TokenBucket; resync: TokenBucket;
+}
 
 export function send(ws: WebSocket, msg: ServerMsg): void {
   if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
@@ -24,19 +30,21 @@ export function send(ws: WebSocket, msg: ServerMsg): void {
 
 export class Room {
   code: string;
-  state: RoomState;
+  world: World;
   #now: () => number;
   #tokens = new Map<string, PlayerId>();
   #connections = new Set<Connection>();
   #buckets = new Map<PlayerId, Buckets>();
-  #changed = false;
-  #lastSnapshotAt: number;
+  #changes = newChanges();
+  #rev = 0;
+  #sentAt: number;
+  #metaAt: number;
 
-  constructor(code: string, state: RoomState, now: () => number) {
+  constructor(code: string, world: World, now: () => number) {
     this.code = code;
-    this.state = state;
+    this.world = world;
     this.#now = now;
-    this.#lastSnapshotAt = now();
+    this.#sentAt = this.#metaAt = now();
   }
 
   enter(ws: WebSocket, hello: Extract<ClientMsg, { t: 'hello' }>): Connection | null {
@@ -44,23 +52,24 @@ export class Room {
     const known = hello.token ? this.#tokens.get(hashToken(hello.token)) : undefined;
     const token = known ? hello.token! : newToken();
     const playerId = known ?? newPlayerId();
-    const present = this.state.connected.includes(playerId);
-    if (!present && this.state.connected.length >= MAX_CONNECTED) {
+    const present = this.world.connected.includes(playerId);
+    if (!present && this.world.connected.length >= MAX_CONNECTED) {
       send(ws, { t: 'error', code: 'full' });
       return null;
     }
     if (!known) this.#tokens.set(hashToken(token), playerId);
 
-    const joined = join(this.state, { id: playerId, name: hello.name }, now);
-    const player = joined.state.players[playerId]!;
-    this.state = { ...joined.state, players: { ...joined.state.players, [playerId]: { ...player, name: hello.name } } };
-    this.#changed = true;
+    const joined = join(this.world, { id: playerId, name: hello.name }, now);
+    mergeChanges(this.#changes, joined.changes);
+    const player = this.world.players[playerId]!;
+    player.name = hello.name;
+    this.#changes.players.add(playerId);
 
-    const connection: Connection = { ws, playerId, x: 0, y: 0, drag: null };
+    const connection: Connection = { ws, playerId, x: 0, y: 0, drag: null, behind: false };
     this.#connections.add(connection);
     send(ws, {
       t: 'welcome', playerId, token, code: this.code, serverNow: now,
-      lastSeq: player.lastSeq, state: this.state, away: joined.away,
+      lastSeq: player.lastSeq, rev: this.#rev, world: this.world, away: joined.away,
     });
     this.#emit(joined.events);
     return connection;
@@ -72,6 +81,9 @@ export class Room {
       case 'action':
         this.#act(from, msg, buckets);
         return;
+      case 'resync':
+        if (buckets.resync.take()) this.#sendWorld(from);
+        return;
       case 'presence':
         if (!buckets.presence.take()) return;
         from.x = msg.x;
@@ -80,7 +92,7 @@ export class Room {
         this.#relay(from.playerId, { t: 'presence', playerId: from.playerId, x: msg.x, y: msg.y, drag: msg.drag });
         return;
       case 'ping':
-        if (!this.state.stars[msg.star] || !buckets.social.take()) return;
+        if (!starAt(this.world.seed, msg.star) || !buckets.social.take()) return;
         this.#relay(from.playerId, { t: 'ping', playerId: from.playerId, star: msg.star });
         return;
       case 'emote':
@@ -94,50 +106,99 @@ export class Room {
     const { playerId, x, y } = connection;
     if (connection.drag !== null) this.#relay(playerId, { t: 'presence', playerId, x, y, drag: null });
     if ([...this.#connections].some((c) => c.playerId === playerId)) return;
-    const left = leave(this.state, playerId, this.#now());
-    this.state = left.state;
-    this.#changed = true;
+    const left = leave(this.world, playerId, this.#now());
+    mergeChanges(this.#changes, left.changes);
     this.#emit(left.events);
   }
 
   tick(): void {
     const now = this.#now();
-    const step = advance(this.state, now);
-    this.state = step.state;
-    if (step.events.length > 0) {
-      this.#changed = true;
-      this.#emit(step.events);
-    }
-    if (!this.#changed && now - this.#lastSnapshotAt < SNAPSHOT_EVERY_MS) return;
-    this.#changed = false;
-    this.#lastSnapshotAt = now;
+    this.#advance(now);
     for (const c of this.#connections) {
-      const ack = this.state.players[c.playerId]?.lastSeq ?? 0;
-      send(c.ws, { t: 'snapshot', serverNow: now, ack, state: this.state });
+      if (c.behind && c.ws.bufferedAmount === 0) this.#sendWorld(c);
+    }
+    const changes = this.#changes;
+    const changed = changes.meta || changes.stars.size > 0 || changes.links.size > 0 ||
+      changes.structures.size > 0 || changes.players.size > 0;
+    if (!changed && now - this.#sentAt < HEARTBEAT_MS) return;
+    this.#changes = newChanges();
+    this.#sentAt = now;
+    this.#rev++;
+
+    const delta = this.#delta(changes, now);
+    // Everyone gets the same entries; only the acknowledgement differs, so serialise them once.
+    const body = JSON.stringify(delta);
+    for (const c of this.#connections) {
+      if (c.behind) continue;
+      if (c.ws.bufferedAmount > BACKLOG_BYTES) {
+        c.behind = true;
+        continue;
+      }
+      if (c.ws.readyState !== c.ws.OPEN) continue;
+      c.ws.send(`{"t":"delta","serverNow":${now},"rev":${this.#rev},"ack":${this.#ack(c)},"delta":${body}}`);
     }
   }
 
+  #delta(changes: ReturnType<typeof newChanges>, now: number): Delta {
+    const world = this.world;
+    const pick = <T>(ids: Iterable<number>, from: Record<string, T>): Record<string, T | null> =>
+      Object.fromEntries(Array.from(ids, (id) => [id, from[id] ?? null]));
+    let meta: Delta['meta'] = null;
+    if (changes.meta) {
+      const { stars, links, structures, players, ...rest } = world;
+      meta = rest;
+    } else if (now - this.#metaAt >= HEARTBEAT_MS) {
+      meta = { starlight: world.starlight, simAt: world.simAt };
+    }
+    if (meta) this.#metaAt = now;
+    return {
+      stars: pick(changes.stars, world.stars),
+      links: pick(changes.links, world.links),
+      structures: pick(changes.structures, world.structures),
+      players: Object.fromEntries([...changes.players].map((id) => [id, world.players[id]!])),
+      meta,
+    };
+  }
+
+  #ack(c: Connection): number {
+    return this.world.players[c.playerId]?.lastSeq ?? 0;
+  }
+
+  #sendWorld(c: Connection): void {
+    c.behind = false;
+    send(c.ws, { t: 'world', serverNow: this.#now(), rev: this.#rev, ack: this.#ack(c), world: this.world });
+  }
+
+  #advance(now: number): void {
+    const step = advance(this.world, now);
+    mergeChanges(this.#changes, step.changes);
+    this.#emit(step.events);
+  }
+
   #act(from: Connection, msg: Extract<ClientMsg, { t: 'action' }>, buckets: Buckets): void {
-    const player = this.state.players[from.playerId];
+    const player = this.world.players[from.playerId];
     if (!player || msg.seq <= player.lastSeq) return;
     // Counted as processed whatever happens next, so a resend never applies twice.
-    this.state = {
-      ...this.state,
-      players: { ...this.state.players, [player.id]: { ...player, lastSeq: msg.seq } },
-    };
-    this.#changed = true;
+    player.lastSeq = msg.seq;
+    this.#changes.players.add(player.id);
 
-    const harvest = msg.action.t === 'harvest';
-    if (!(harvest ? buckets.harvest : buckets.action).take()) {
-      if (!harvest) send(from.ws, { t: 'reject', seq: msg.seq, error: 'rate_limited' });
+    const click = msg.action.t === 'click';
+    if (!(click ? buckets.click : buckets.action).take()) {
+      if (!click) send(from.ws, { t: 'reject', seq: msg.seq, error: 'rate_limited' });
       return;
     }
-    const result = apply(this.state, msg.action, { playerId: from.playerId, now: this.#now() });
+    if (msg.run !== this.world.prestiges) {
+      send(from.ws, { t: 'reject', seq: msg.seq, error: 'stale' });
+      return;
+    }
+    const now = this.#now();
+    this.#advance(now);
+    const result = apply(this.world, msg.action, { playerId: from.playerId, now });
     if (!result.ok) {
       send(from.ws, { t: 'reject', seq: msg.seq, error: result.error });
       return;
     }
-    this.state = result.state;
+    mergeChanges(this.#changes, result.changes);
     this.#emit(result.events);
   }
 
@@ -145,10 +206,11 @@ export class Room {
     let buckets = this.#buckets.get(playerId);
     if (!buckets) {
       buckets = {
-        harvest: new TokenBucket(8, 12, this.#now),
+        click: new TokenBucket(12, 15, this.#now),
         action: new TokenBucket(20, 40, this.#now),
         presence: new TokenBucket(15, 20, this.#now),
         social: new TokenBucket(2, 4, this.#now),
+        resync: new TokenBucket(1, 1, this.#now),
       };
       this.#buckets.set(playerId, buckets);
     }

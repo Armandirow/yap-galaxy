@@ -3,9 +3,9 @@ import { createServer as createHttpServer, type IncomingMessage } from 'node:htt
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import { PROTOCOL_VERSION, clientMsg } from '../shared/protocol.ts';
-import { createRoom } from '../shared/sim.ts';
-import type { RoomState } from '../shared/types.ts';
-import { newRoomCode } from './identity.ts';
+import { createWorld } from '../shared/sim.ts';
+import type { World } from '../shared/types.ts';
+import { newRoomCode, newTeamName } from './identity.ts';
 import { bucketsBy } from './limits.ts';
 import { Room, send, type Connection } from './room.ts';
 import { serveStatic } from './static.ts';
@@ -19,7 +19,7 @@ export interface ServerOptions {
   staticDir?: string;
   allowedOrigins?: string[];
   /** Builds the sky for a new room. */
-  newRoom?: (now: number) => RoomState;
+  newRoom?: (now: number) => World;
 }
 
 export interface GameServer { port: number; tick(): void; close(): Promise<void> }
@@ -34,7 +34,7 @@ function parseJson(data: RawData): unknown {
 
 export async function createServer(opts: ServerOptions): Promise<GameServer> {
   const { now } = opts;
-  const newRoom = opts.newRoom ?? ((at: number) => createRoom(randomInt(2 ** 31), at));
+  const newRoom = opts.newRoom ?? ((at: number) => createWorld(randomInt(2 ** 31), at, newTeamName()));
   const rooms = new Map<string, Room>();
   const mayCreate = bucketsBy(10 / 3600, 10, now);
   const mayHello = bucketsBy(30 / 60, 30, now);

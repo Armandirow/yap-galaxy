@@ -70,13 +70,17 @@ function candidates(world: World, s: Structure): StarId[] {
     .map((c) => c.id);
 }
 
+// A structure with nothing left in reach stays that way: stars only lock again with a new sky.
+const exhausted = new WeakSet<Structure>();
+
 /** Points every structure without a live target at its next one. */
 function retarget(world: World, changes: Changes, cache = new Map<number, StarId[]>()): void {
   for (const s of Object.values(world.structures)) {
-    if (s.target !== null && !isUnlocked(world, s.target)) continue;
+    if (s.target === null ? exhausted.has(s) : !isUnlocked(world, s.target)) continue;
     let list = cache.get(s.id);
     if (!list) cache.set(s.id, (list = candidates(world, s)));
     const next = list.find((id) => !isUnlocked(world, id)) ?? null;
+    if (next === null) exhausted.add(s);
     if (next === s.target) continue;
     s.target = next;
     changes.structures.add(s.id);
