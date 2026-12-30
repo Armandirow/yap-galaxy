@@ -5,10 +5,11 @@ import { lightCost, linkCost } from '../../shared/economy.ts';
 import { formatNumber } from '../../shared/format.ts';
 import { dist } from '../../shared/geometry.ts';
 import { rng } from '../../shared/rng.ts';
-import type { Action, GameEvent, PlayerId, RoomState } from '../../shared/types.ts';
+import type { Action, Constellation, GameEvent, PlayerId, RoomState } from '../../shared/types.ts';
 import { ERROR_TEXT } from '../lib/messages.ts';
-import { PLAYER_COLORS } from '../lib/players.ts';
+import { PLAYER_COLORS, shapePoints } from '../lib/players.ts';
 import { frame, pan, toScreen, toWorld, zoomAt, type Camera, type Point } from './camera.ts';
+import { CreaturesLayer } from './creatures.ts';
 import { idle, step, type Gesture, type GestureOut, type PointerIn } from './gesture.ts';
 import { LinksLayer } from './linksLayer.ts';
 import { Particles } from './particles.ts';
@@ -23,6 +24,8 @@ export interface SceneOptions {
   onPresence(x: number, y: number, drag: number | null): void;
   /** Starlight right now, for showing what is affordable. */
   starlight(): number;
+  /** Length of the line being drawn, or null when there is none. */
+  onStretch?(length: number | null): void;
 }
 
 const HIT_PX = 22;
@@ -41,6 +44,10 @@ export class Scene {
   #nebula = new Container();
   #stars: StarsLayer;
   #links: LinksLayer;
+  #creatures = new CreaturesLayer();
+  #overlay = new Container();
+  #orbits: { root: Container; moon: Graphics; age: number; leaving: boolean }[] = [];
+  #stretching = false;
   #ghost = new Graphics();
   #presence: PresenceLayer;
   #particles: Particles;
@@ -86,8 +93,8 @@ export class Scene {
     this.#presence = new PresenceLayer(glow);
     this.#particles = new Particles(glow, opts.lowPower ? 200 : 600);
     this.#paintNebula();
-    this.#world.addChild(this.#links.container, this.#ghost, this.#stars.container, this.#presence.container);
-    app.stage.addChild(this.#nebula, this.#world, this.#particles.container);
+    this.#world.addChild(this.#creatures.container, this.#links.container, this.#ghost, this.#stars.container, this.#presence.container);
+    app.stage.addChild(this.#nebula, this.#world, this.#particles.container, this.#overlay);
     host.appendChild(app.canvas);
 
     this.#handle = document.createElement('button');
@@ -115,12 +122,18 @@ export class Scene {
       this.#sky = sky;
       this.#stars.rebuild(state.stars);
       this.#links.clear();
+      this.#creatures.clear();
       this.#presence.clear();
       this.#linkFrom = null;
       this.#handleFor = null;
       this.#camera = frame(this.#viewSize(), SKY);
     }
     this.#links.set(state.links, state.stars, (id) => state.players[id]?.color ?? 0, !fresh);
+    const colorsOf = (c: Constellation) => [
+      ...new Set(state.links.filter((l) => c.links.includes(l.id)).map((l) => state.players[l.by]?.color ?? 0)),
+    ];
+    const born = this.#creatures.set(state.constellations, state.stars, colorsOf, !fresh);
+    if (born > 0 && !this.#opts.reducedMotion) this.#nudge = 1;
     this.#marks();
     this.#showPending();
   }
@@ -146,7 +159,44 @@ export class Scene {
       if (link && !calm) for (const s of [link.a, link.b]) this.#particles.burst(at(s), colorOf(e.by), 10, 0.14);
     } else if (e.t === 'unravelled') {
       if (!calm) for (const s of [e.a, e.b]) this.#particles.burst(at(s), 0x9be8ff, 12, 0.1);
+    } else if (e.t === 'constellation') {
+      const shape = state.constellations.find((c) => c.id === e.id);
+      if (shape && !calm) for (const s of shape.stars) this.#particles.burst(at(s), 0xf4f1ff, 18, 0.25, 1100);
+    } else if ((e.t === 'join' || e.t === 'leave') && e.by !== this.#me) {
+      this.#orbit(state.players[e.by]?.color ?? 0, e.t === 'leave');
     }
+  }
+
+  /** A small orbit that appears when a weaver arrives and fades when one goes. */
+  #orbit(color: number, leaving: boolean): void {
+    const root = new Container({ x: this.#camera.view.w / 2, y: 40 });
+    const ring = new Graphics().ellipse(0, 0, 26, 12).stroke({ width: 1.5, color: PLAYER_COLORS[color]!, alpha: 0.6 });
+    const moon = new Graphics().poly(shapePoints(color, 7)).fill({ color: PLAYER_COLORS[color]! });
+    root.addChild(ring, moon);
+    this.#overlay.addChild(root);
+    this.#orbits.push({ root, moon, age: 0, leaving });
+  }
+
+  #updateOrbits(dt: number): void {
+    const life = 2600;
+    for (let i = this.#orbits.length - 1; i >= 0; i--) {
+      const o = this.#orbits[i]!;
+      o.age += dt;
+      const t = o.age / life;
+      if (t >= 1) {
+        o.root.destroy({ children: true });
+        this.#orbits.splice(i, 1);
+        continue;
+      }
+      const angle = this.#opts.reducedMotion ? 0 : t * Math.PI * 4;
+      o.moon.position.set(Math.cos(angle) * 26, Math.sin(angle) * 12);
+      o.root.alpha = o.leaving ? 1 - t : Math.min(1, t * 6, (1 - t) * 3);
+      o.root.scale.set(o.leaving && !this.#opts.reducedMotion ? 1 - t * 0.6 : 1);
+    }
+  }
+
+  setReducedMotion(reduced: boolean): void {
+    this.#opts.reducedMotion = reduced;
   }
 
   presence(m: { playerId: PlayerId; x: number; y: number; drag: number | null }): void {
@@ -162,6 +212,7 @@ export class Scene {
   }
 
   destroy(): void {
+    if (this.#stretching) this.#opts.onStretch?.(null);
     this.#abort.abort();
     this.#resize.disconnect();
     this.#handle.remove();
@@ -261,6 +312,7 @@ export class Scene {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         interrupt();
+        this.#drawOwnGhost();
         this.#app.ticker.stop();
       } else {
         this.#app.ticker.start();
@@ -446,7 +498,11 @@ export class Scene {
     this.#ghost.clear();
     const state = this.#state;
     const drawing = this.#drawing;
-    if (!state || !drawing) return;
+    if (!state || !drawing) {
+      if (this.#stretching) this.#opts.onStretch?.(null);
+      this.#stretching = false;
+      return;
+    }
     const from = state.stars[drawing.from]!;
     const over = this.#starAt(drawing.at);
     let end = toWorld(this.#camera, drawing.at);
@@ -464,6 +520,8 @@ export class Scene {
       if (poor) problem = 'poor';
     }
     const length = dist(from, end);
+    this.#stretching = true;
+    this.#opts.onStretch?.(length);
     const wobble = this.#opts.reducedMotion ? 0 : Math.sin(this.#time / 70) * Math.min(14, length * 0.05);
     const mid = {
       x: (from.x + end.x) / 2 - ((end.y - from.y) / (length || 1)) * wobble,
@@ -494,6 +552,8 @@ export class Scene {
       this.#marks();
     }
     this.#stars.update(this.#time, dt, this.#camera.zoom, calm);
+    this.#creatures.update(this.#time, dt, calm);
+    this.#updateOrbits(dt);
     this.#links.update(this.#time, dt, calm, !this.#opts.lowPower);
     this.#presence.update(dt, this.#camera.zoom, state?.stars ?? []);
     this.#particles.update(dt);

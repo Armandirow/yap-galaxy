@@ -5,6 +5,8 @@
   import { game, starlightNow } from '../lib/game.svelte.ts';
   import { settings, updateSettings } from '../lib/settings.svelte.ts';
 
+  let { onSettings }: { onSettings(): void } = $props();
+
   let starlight = $state(0);
   let manualLink = $state(false);
   let copied = $state(false);
@@ -37,7 +39,12 @@
   {#if weave}
     <div class="weave">woven {weave.woven} / {weave.needed}</div>
   {/if}
-  <button onclick={copyLink}>{copied ? 'Copied' : 'Copy link'}</button>
+  <button class="copy" aria-label="Copy link" onclick={copyLink}>
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+      {#if copied}<path d="m5 13 4 4L19 7" />{:else}<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1" />{/if}
+    </svg>
+    <span class="word">{copied ? 'Copied' : 'Copy link'}</span>
+  </button>
   <button
     class="sound"
     aria-label={settings.muted ? 'Turn sound on' : 'Mute sound'}
@@ -47,6 +54,11 @@
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
       <path d="M4 9v6h4l5 4V5L8 9H4Z" />
       {#if settings.muted}<path d="m16 9 5 6m0-6-5 6" />{:else}<path d="M16 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12" />{/if}
+    </svg>
+  </button>
+  <button class="sound" aria-label="Settings" onclick={onSettings}>
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M4 7h9m4 0h3M4 17h3m4 0h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" />
     </svg>
   </button>
   {#if manualLink}
@@ -77,4 +89,10 @@
   .rate, .weave { font-size: 0.85rem; color: var(--ice); }
   .link { flex-basis: 100%; }
   .sound { display: grid; place-items: center; min-width: 44px; padding: 0; }
+  .copy { display: flex; align-items: center; justify-content: center; gap: 0.4rem; min-width: 44px; }
+  @media (max-width: 560px) {
+    .bar { gap: 0.4rem; }
+    .word { display: none; }
+    .copy { padding: 0; }
+  }
 </style>

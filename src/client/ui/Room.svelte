@@ -2,11 +2,14 @@
   import { onMount } from 'svelte';
   import type { ServerMsg } from '../../shared/protocol.ts';
   import type { GameEvent } from '../../shared/types.ts';
+  import { play } from '../audio/sfx.ts';
+  import { tension } from '../audio/synth.ts';
   import { game, onServerMsg, openRoom, starlightNow } from '../lib/game.svelte.ts';
   import { ERROR_TEXT } from '../lib/messages.ts';
   import type { Net } from '../lib/net.ts';
-  import { isReducedMotion } from '../lib/settings.svelte.ts';
+  import { isReducedMotion, onSettings } from '../lib/settings.svelte.ts';
   import { Scene } from '../scene/Scene.ts';
+  import Settings from './Settings.svelte';
   import TopBar from './TopBar.svelte';
 
   let { code, name, onLeave }: { code: string; name: string; onLeave(): void } = $props();
@@ -14,6 +17,7 @@
   let host: HTMLDivElement;
   let scene = $state.raw<Scene | null>(null);
   let toast = $state('');
+  let showSettings = $state(false);
 
   onMount(() => {
     let net: Net | null = null;
@@ -30,15 +34,30 @@
         scene?.setState(msg.state, game.me!);
         const events = waiting;
         waiting = [];
-        if (msg.t === 'snapshot') for (const e of events) scene?.event(e);
+        if (msg.t === 'snapshot') for (const e of events) show(e);
       }
     });
 
+    function show(e: GameEvent) {
+      scene?.event(e);
+      const mine = !('by' in e) || e.by === game.me;
+      // Your own harvest was already heard the moment you tapped.
+      if (!(e.t === 'harvested' && mine)) play(e, { mine, state: game.state! });
+    }
+
+    const stopWatching = onSettings(() => scene?.setReducedMotion(isReducedMotion()));
     const lowPower = matchMedia('(pointer: coarse)').matches;
     void Scene.create(host, {
       reducedMotion: isReducedMotion(),
       lowPower,
-      onAction: (action) => void net?.act(action),
+      onAction: (action) => {
+        net?.act(action);
+        if (action.t === 'harvest' && game.state && game.me) {
+          const e: GameEvent = { t: 'harvested', star: action.star, by: game.me, amount: 0 };
+          play(e, { mine: true, state: game.state });
+        }
+      },
+      onStretch: tension,
       onPresence: (x, y, drag) => net?.presence(x, y, drag),
       starlight: starlightNow,
     }).then((created) => {
@@ -54,6 +73,7 @@
     return () => {
       gone = true;
       stopListening();
+      stopWatching();
       net?.close();
       scene?.destroy();
       delete window.__loom;
@@ -79,8 +99,12 @@
 </script>
 
 <div class="room">
-  <TopBar />
+  <TopBar onSettings={() => (showSettings = !showSettings)} />
   <div class="sky" bind:this={host}></div>
+
+  {#if showSettings}
+    <Settings onClose={() => (showSettings = false)} />
+  {/if}
 
   <p class="toast" role="status" aria-live="polite">{toast}</p>
 
