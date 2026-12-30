@@ -1,6 +1,7 @@
-import { ABSENT_MS, MICRO, OFFLINE, REACH } from './balance.ts';
+import { ABSENT_MS, BUILDINGS, MICRO, OFFLINE, REACH } from './balance.ts';
+import { levelCost, slotsOf } from './buildings.ts';
 import { clickPower, harvestValue, production } from './economy.ts';
-import { dist } from './geometry.ts';
+import { aim, pulse, reachable } from './generator.ts';
 import { linkCost, linkProblem, structurePoints } from './links.ts';
 import { clicksNeeded, starAt, starsIn, startStars } from './map.ts';
 import { linksInside, lockedInside, lockedStars, newFaces, type Face } from './structures.ts';
@@ -71,6 +72,13 @@ function addClicks(world: World, id: StarId, clicks: number, micro: number, chan
   return true;
 }
 
+/** Runs the click generators over a stretch of time; returns the stars they opened. */
+function generate(world: World, from: number, to: number, rate: number, changes: Changes): StarId[] {
+  return pulse(world, from, to, rate,
+    (star, clicks) => addClicks(world, star, clicks, 0, changes),
+    (structure) => changes.structures.add(structure));
+}
+
 export function advance(world: World, now: number): Step {
   const events: GameEvent[] = [];
   const changes = newChanges();
@@ -80,12 +88,15 @@ export function advance(world: World, now: number): Step {
   if (to === from) return { events, changes };
   if (world.connected.length > 0) {
     world.starlight += (production(world) * (to - from)) / 1000;
+    for (const star of generate(world, from, to, 1, changes)) events.push({ t: 'unlocked', star, by: null });
   } else if (world.away) {
     const ms = Math.max(0, Math.min(to, world.away.since + OFFLINE.capMs) - from);
     if (ms === 0) return { events, changes };
     const earned = (production(world) * ms * OFFLINE.rate) / 1000;
     world.starlight += earned;
     world.away.earned += earned;
+    // Nobody is there to watch, so the unlocks are only counted.
+    world.away.unlocked += generate(world, from, from + ms, OFFLINE.rate, changes).length;
     changes.meta = true;
   }
   return { events, changes };
@@ -144,9 +155,7 @@ function act(world: World, action: Action, ctx: ActionContext, step: Step): Erro
         events.push({ t: 'earned', star: star.id, by, amount });
         return null;
       }
-      const reach = REACH + 20 * world.upgrades.reach;
-      const near = starsIn(world.seed, star.x - reach, star.y - reach, star.x + reach, star.y + reach);
-      if (!near.some((s) => isUnlocked(world, s.id) && dist(s, star) <= reach)) return 'too_far';
+      if (!reachable(world, star)) return 'too_far';
       events.push({ t: 'clicked', star: star.id, by });
       if (addClicks(world, star.id, clickPower(world), 0, changes)) {
         events.push({ t: 'unlocked', star: star.id, by });
@@ -194,6 +203,34 @@ function act(world: World, action: Action, ctx: ActionContext, step: Step): Erro
         changes.structures.add(s.id);
         events.push({ t: 'dissolved', id: s.id, refund });
       }
+      return null;
+    }
+    case 'build':
+    case 'improve':
+    case 'demolish': {
+      const s = world.structures[action.structure];
+      if (!s) return 'no_structure';
+      if (action.t === 'demolish') {
+        const gone = s.buildings[action.slot];
+        if (!gone) return 'no_slot';
+        s.buildings.splice(action.slot, 1);
+        world.starlight += 0.5 * gone.spent;
+      } else {
+        const old = action.t === 'improve' ? s.buildings[action.slot] : undefined;
+        if (action.t === 'improve' ? !old : s.buildings.length >= slotsOf(s.stars.length)) return 'no_slot';
+        const kind = action.t === 'improve' ? old!.kind : action.kind;
+        const level = (old?.level ?? 0) + 1;
+        if (level > BUILDINGS[kind].levels) return 'maxed';
+        const cost = levelCost(kind, level);
+        if (cost > world.starlight) return 'poor';
+        world.starlight -= cost;
+        if (old) Object.assign(old, { level, spent: old.spent + cost });
+        else s.buildings.push({ kind, level, spent: cost });
+        events.push({ t: 'built', structure: s.id, kind, by });
+      }
+      aim(world, s);
+      changes.structures.add(s.id);
+      changes.meta = true;
       return null;
     }
     case 'name': {

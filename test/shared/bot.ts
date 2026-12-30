@@ -1,4 +1,5 @@
 import { LINK_DIVISOR, REACH } from '../../src/shared/balance.ts';
+import { levelCost, slotsOf } from '../../src/shared/buildings.ts';
 import { harvestValue } from '../../src/shared/economy.ts';
 import { dist } from '../../src/shared/geometry.ts';
 import { linkedStars, linkProblem } from '../../src/shared/links.ts';
@@ -16,6 +17,22 @@ export interface BotRun {
 }
 
 const SHOP_EVERY_MS = 3000;
+
+/** A click generator wherever there is room, else the cheapest upgrade of one. */
+function bestBuild(world: World): Action | null {
+  const structures = Object.values(world.structures);
+  const free = structures.find((s) => s.buildings.length < slotsOf(s.stars.length));
+  if (free) return levelCost('pulsar', 1) <= world.starlight ? { t: 'build', structure: free.id, kind: 'pulsar' } : null;
+  let best: { cost: number; structure: number; slot: number } | null = null;
+  for (const s of structures) {
+    s.buildings.forEach((b, slot) => {
+      const cost = levelCost(b.kind, b.level + 1);
+      if (b.level < 20 && cost <= world.starlight && (!best || cost < best.cost)) best = { cost, structure: s.id, slot };
+    });
+  }
+  const chosen = best as { structure: number; slot: number } | null;
+  return chosen && { t: 'improve', structure: chosen.structure, slot: chosen.slot };
+}
 
 /** Locked stars that take clicks, kept up to date as stars open. */
 function frontier(world: World): Set<StarId> {
@@ -96,6 +113,10 @@ export function runBot(opts: {
     const act = (action: Action) => apply(world, action, { playerId, now: at });
     if (now >= shopAt) {
       shopAt += SHOP_EVERY_MS;
+      for (let bought = 0; bought < 4; bought++) {
+        const build = bestBuild(world);
+        if (!build || !act(build).ok) break;
+      }
       for (let bought = 0; bought < 4; bought++) {
         const link = bestLink(world, hopeless);
         if (!link || !act(link).ok) break;

@@ -2,7 +2,7 @@ import { Application, Container, Graphics, Sprite, type Texture, type Ticker } f
 import { CELL, LINK_MAX } from '../../shared/balance.ts';
 import { formatNumber } from '../../shared/format.ts';
 import { dist } from '../../shared/geometry.ts';
-import { linkCost, linkProblem, linkedStars } from '../../shared/links.ts';
+import { inPolygon, linkCost, linkProblem, linkedStars, structurePoints } from '../../shared/links.ts';
 import { starAt, starsIn } from '../../shared/map.ts';
 import { lockedInside } from '../../shared/structures.ts';
 import { rng } from '../../shared/rng.ts';
@@ -27,6 +27,10 @@ export interface SceneOptions {
   onClick(star: StarId, earns: boolean): void;
   /** Starlight right now, for showing what is affordable. */
   starlight(): number;
+  /** The server's clock, so generator pulses are shown when they happen. */
+  now(): number;
+  /** A tap inside a structure, or on nothing. */
+  onPick(structure: number | null): void;
   /** Length of the line being drawn, or null when there is none. */
   onStretch?(length: number | null): void;
 }
@@ -151,6 +155,31 @@ export class Scene {
 
   centre(): void {
     this.#camera = frame(this.#viewSize());
+  }
+
+  /** Brings a structure into view, above the panel on a narrow screen. */
+  focus(structure: number): void {
+    const world = this.#data;
+    const s = world?.structures[structure];
+    if (!world || !s) return;
+    const points = structurePoints(world, s);
+    const view = this.#camera.view;
+    const zoom = Math.max(0.6, Math.min(1, this.#camera.zoom));
+    const centre = {
+      x: points.reduce((sum, p) => sum + p.x, 0) / points.length,
+      y: points.reduce((sum, p) => sum + p.y, 0) / points.length,
+    };
+    this.#camera = { ...this.#camera, zoom, x: centre.x, y: centre.y + (view.w <= 560 ? view.h * 0.22 / zoom : 0) };
+  }
+
+  /** The smallest structure around a point of the screen. */
+  #structureAt(screen: Point): number | null {
+    const world = this.#data!;
+    const at = toWorld(this.#camera, screen);
+    const around = Object.values(world.structures)
+      .filter((s) => inPolygon(at, structurePoints(world, s)))
+      .sort((a, b) => a.stars.length - b.stars.length);
+    return around[0]?.id ?? null;
   }
 
   /** Stereo position of something in the sky, from where it is on screen. */
@@ -384,6 +413,8 @@ export class Scene {
         this.#click(o.star);
         return;
       case 'tapEmpty':
+        // While a link is being made, a tap elsewhere only drops it.
+        if (this.#linkFrom === null && this.#data && ev.t !== 'tick') this.#opts.onPick(this.#structureAt(ev));
         this.#handleFor = null;
         this.#cancelLink();
         return;
@@ -419,6 +450,15 @@ export class Scene {
       else if (star === this.#proposal) this.#confirmLink();
       else this.#propose(star);
       return;
+    }
+    // An open star shut inside a structure has nothing to do but show its owner.
+    const world = this.#data!;
+    if (world.stars[star]?.u === 1 && !this.#linked.has(star)) {
+      const inside = this.#structureAt(toScreen(this.#camera, this.#starPos(star)!));
+      if (inside !== null) {
+        this.#opts.onPick(inside);
+        return;
+      }
     }
     this.#click(star);
     this.#handleFor = this.#data!.stars[star]?.u === 1 ? { star, until: this.#time + HANDLE_MS } : null;
@@ -661,7 +701,7 @@ export class Scene {
     const rect = visibleRect(this.#camera, MARGIN);
     if (this.#data) this.#syncStars();
     this.#stars.update(this.#time, dt, this.#camera.zoom, calm);
-    this.#structures.update(this.#time, dt, this.#camera.zoom, rect, calm);
+    this.#structures.update(this.#time, this.#opts.now(), dt, this.#camera.zoom, rect, calm);
     this.#updateOrbits(dt);
     this.#links.update(this.#time, dt, rect, calm, !this.#opts.lowPower);
     this.#presence.update(dt, this.#camera.zoom, (id) => this.#starPos(id));

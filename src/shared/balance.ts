@@ -20,3 +20,16 @@ export const LINK_DIVISOR = 12;
 export const OFFLINE = { rate: 0.5, capMs: 28_800_000 };
 /** Progress below one click is counted in millionths. */
 export const MICRO = 1_000_000;
+
+/** A level costs cost * 3^(level - 1). */
+export const BUILDINGS = {
+  pulsar: { cost: 100, levels: 20 },
+  prism: { cost: 150, levels: 3 },
+  spindle: { cost: 250, levels: 3 },
+  booster: { cost: 200, levels: 3 },
+};
+/** A click generator fires this often, with this many clicks at level one, doubling per level. */
+export const PULSE_MS = 5000;
+export const PULSE_CLICKS = 5;
+/** Production a booster level adds to each structure sharing a star with it. */
+export const BOOST_STEP = 0.25;

@@ -48,6 +48,18 @@ test('three links make one structure that both players see', async ({ browser },
   await host.waitForTimeout(2500);
   await host.screenshot({ path: info.outputPath('desktop-structure.png') });
   await guest.screenshot({ path: info.outputPath('phone-structure.png') });
+
+  // Its one slot takes a click generator, which the other player sees working.
+  await gather(host, a, 100);
+  await host.getByRole('button', { name: /^Build/ }).click();
+  await host.getByRole('button', { name: /^Build Click generator/ }).click();
+  await expect.poll(async () => Object.values((await world(guest))!.structures)[0]!.buildings.length).toBe(1);
+  const before = (await world(guest))!.runUnlocked;
+  await expect.poll(async () => (await world(guest))!.runUnlocked, { timeout: 15_000 }).toBeGreaterThan(before);
+  await guest.getByRole('button', { name: /^Build/ }).tap();
+  await expect(guest.getByRole('region', { name: 'Structure' })).toContainText('Click generator · level 1');
+  await host.screenshot({ path: info.outputPath('desktop-building.png') });
+  await guest.screenshot({ path: info.outputPath('phone-building.png') });
 });
 
 test('a phone links by tapping, after seeing the price', async ({ browser }) => {

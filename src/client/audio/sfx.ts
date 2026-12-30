@@ -68,6 +68,10 @@ export function play(e: GameEvent, ctx: PlayContext): void {
       [e.a, e.b].forEach((id, i) =>
         bell({ freq: freq(id) / 2, delay: i * 0.1, gain: 0.07, length: 0.6, ...place(id) }));
       return;
+    case 'built': {
+      [523.25, 659.25, 987.77].forEach((note, i) => bell({ freq: note, delay: i * 0.08, gain: 0.1, to: mine ? 'effects' : 'teammate' }));
+      return;
+    }
     case 'join':
     case 'leave': {
       if (mine) return;

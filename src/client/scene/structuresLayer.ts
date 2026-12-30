@@ -1,8 +1,10 @@
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
+import { PULSE_MS } from '../../shared/balance.ts';
+import { hasGenerator, slotsOf } from '../../shared/buildings.ts';
 import { structureRate } from '../../shared/economy.ts';
 import { formatNumber } from '../../shared/format.ts';
 import { starAt } from '../../shared/map.ts';
-import type { StarId, Structure, World } from '../../shared/types.ts';
+import type { BuildingKind, StarId, Structure, World } from '../../shared/types.ts';
 import { PLAYER_COLORS } from '../lib/players.ts';
 import { creatureShape, outline, type CreatureShape } from './shape.ts';
 import type { Point, Rect } from './camera.ts';
@@ -16,6 +18,8 @@ interface Creature {
   shape: CreatureShape;
   bounds: Rect;
   target: Point | null;
+  /** One entry per slot; null is free. */
+  slots: (BuildingKind | null)[];
   colors: number[];
   eyes: number;
   bright: number;
@@ -23,7 +27,8 @@ interface Creature {
 }
 
 const WAKE_MS = 1400;
-const PULSE_MS = 1100;
+const TRAVEL_MS = 900;
+const KIND_COLORS: Record<BuildingKind, number> = { pulsar: 0x9be8ff, booster: 0xff4fd8, prism: 0xffb443, spindle: 0x7b5cff };
 const LABEL_ZOOM = 0.45;
 const ease = (t: number) => 1 - (1 - t) ** 3;
 
@@ -53,7 +58,8 @@ export class StructuresLayer {
         this.#creatures.set(s.id, (creature = this.#born(world, s, animate)));
         if (animate) added++;
       }
-      creature.target = s.target === null ? null : starAt(world.seed, s.target);
+      creature.target = s.target === null || !hasGenerator(s) ? null : starAt(world.seed, s.target);
+      creature.slots = Array.from({ length: slotsOf(s.stars.length) }, (_, i) => s.buildings[i]?.kind ?? null);
       const label = `+${formatNumber(structureRate(world, s), 1)}/s`;
       if (creature.label.text !== label) creature.label.text = label;
     }
@@ -65,7 +71,7 @@ export class StructuresLayer {
     this.#creatures.clear();
   }
 
-  update(time: number, dt: number, zoom: number, rect: Rect, calm: boolean): void {
+  update(time: number, now: number, dt: number, zoom: number, rect: Rect, calm: boolean): void {
     for (const c of this.#creatures.values()) {
       c.age = Math.min(WAKE_MS, c.age + dt);
       const seen = c.bounds.x0 <= rect.x1 && c.bounds.x1 >= rect.x0 && c.bounds.y0 <= rect.y1 && c.bounds.y1 >= rect.y0;
@@ -74,9 +80,10 @@ export class StructuresLayer {
       c.label.scale.set(1 / Math.max(zoom, 0.8));
       if (seen) this.#draw(c, calm ? 0 : time, c.age / WAKE_MS, calm);
 
-      const t = (time / PULSE_MS + c.id * 0.37) % 1;
-      c.pulse.visible = !calm && c.target !== null;
-      if (!c.target) continue;
+      // Light leaves for the target as each pulse lands on the server.
+      const t = (now % PULSE_MS) / TRAVEL_MS;
+      c.pulse.visible = !calm && c.target !== null && t < 1;
+      if (!c.target || t >= 1) continue;
       const { pole } = c.shape;
       c.pulse.x = pole.x + (c.target.x - pole.x) * t;
       c.pulse.y = pole.y + (c.target.y - pole.y) * t;
@@ -105,7 +112,7 @@ export class StructuresLayer {
     this.labels.addChild(label);
     label.position.set(shape.pole.x, shape.pole.y + Math.min(shape.clearance * 0.6, 60));
     return {
-      id: s.id, root, label, pulse, stars: points, shape, target: null,
+      id: s.id, root, label, pulse, stars: points, shape, target: null, slots: [],
       bounds: { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) },
       colors: colors.map((c) => PLAYER_COLORS[c]!),
       eyes: points.length >= 6 ? 3 : 1 + (s.id % 2),
@@ -155,6 +162,19 @@ export class StructuresLayer {
         }
       }
     }
+
+    // Slots, under the output: a filled dot per building, a plus where one can go.
+    const below = pole.y + Math.min(clearance * 0.6, 60) + 17;
+    c.slots.forEach((kind, i) => {
+      const x = pole.x + (i - (c.slots.length - 1) / 2) * 17;
+      if (kind) {
+        g.circle(x, below, 6).fill({ color: KIND_COLORS[kind], alpha: fade }).stroke({ width: 1.5, color: 0x0b0a1a });
+        return;
+      }
+      g.circle(x, below, 6).fill({ color: 0x0b0a1a, alpha: 0.6 }).stroke({ width: 1, color: 0xf4f1ff, alpha: 0.7 });
+      g.moveTo(x - 3, below).lineTo(x + 3, below).moveTo(x, below - 3).lineTo(x, below + 3)
+        .stroke({ width: 1.5, color: 0xf4f1ff, alpha: 0.9 });
+    });
 
     // Eyes open as it wakes, blink now and then and look around.
     const blink = (time + id * 977) % 4300 < 140 ? 0.15 : 1;

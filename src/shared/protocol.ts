@@ -53,7 +53,7 @@ export function applyDelta(world: World, delta: Delta): void {
 }
 
 const index = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
-const building = z.enum(['pulsar', 'prism', 'spindle']);
+const building = z.enum(['pulsar', 'prism', 'spindle', 'booster']);
 const upgrade = z.enum(['click', 'auto', 'yield', 'reach', 'start']);
 
 const action: z.ZodType<Action> = z.discriminatedUnion('t', [

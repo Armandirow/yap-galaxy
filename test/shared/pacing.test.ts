@@ -13,5 +13,7 @@ describe('pacing with two players at five clicks a second', () => {
       `${run.structures} structures)`,
     );
     expect(run.firstStructureMs).toBeLessThanOrEqual(2 * MIN);
+    expect(run.unlocked450Ms).toBeGreaterThanOrEqual(60 * MIN);
+    expect(run.unlocked450Ms).toBeLessThanOrEqual(180 * MIN);
   }, 300_000);
 });

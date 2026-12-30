@@ -1,4 +1,4 @@
-import { HARVEST_RING, OFFLINE, PRODUCTION } from './balance.ts';
+import { BOOST_STEP, HARVEST_RING, OFFLINE, PRODUCTION } from './balance.ts';
 import { distFromCentre } from './map.ts';
 import type { BuildingKind, Star, Structure, World } from './types.ts';
 
@@ -12,10 +12,20 @@ export function harvestValue(world: World, star: Star): number {
   return star.mag * (1 + Math.floor(distFromCentre(star) / HARVEST_RING)) * clickPower(world);
 }
 
+/** Booster levels on the other structures that share a star with this one. */
+function boost(world: World, s: Structure): number {
+  let total = 0;
+  for (const other of Object.values(world.structures)) {
+    const level = sum(levels(other, 'booster'));
+    if (level > 0 && other.id !== s.id && other.stars.some((star) => s.stars.includes(star))) total += level;
+  }
+  return total;
+}
+
 /** Starlight per second. */
 export function structureRate(world: World, s: Structure): number {
   return PRODUCTION * (s.stars.length - 2) ** 2 * (s.weavers >= 2 ? 1.5 : 1) * (1 + 0.25 * world.upgrades.yield) *
-    (1 + 0.5 * sum(levels(s, 'prism')));
+    (1 + 0.5 * sum(levels(s, 'prism'))) * (1 + BOOST_STEP * boost(world, s));
 }
 
 export function production(world: World): number {

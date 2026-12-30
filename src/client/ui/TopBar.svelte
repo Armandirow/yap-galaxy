@@ -37,7 +37,7 @@
     <span class="amount" data-testid="starlight">{formatNumber(starlight)}</span>
     <span class="rate" data-testid="rate">+{formatNumber(rate, 1)}/s</span>
   </div>
-  <div class="unlocked" data-testid="unlocked">{formatNumber(unlocked)} <span class="word">stars&nbsp;</span>unlocked</div>
+  <div class="unlocked" data-testid="unlocked">{formatNumber(unlocked)} <span class="word">{unlocked === 1 ? 'star' : 'stars'}&nbsp;</span>unlocked</div>
   <button class="sound" aria-label="Back to the centre" onclick={onCentre}>
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
       <circle cx="12" cy="12" r="4" /><path d="M12 2v4m0 12v4M2 12h4m12 0h4" />

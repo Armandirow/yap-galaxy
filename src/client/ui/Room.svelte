@@ -1,16 +1,18 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import type { ServerMsg } from '../../shared/protocol.ts';
-  import type { GameEvent } from '../../shared/types.ts';
+  import type { Action, GameEvent } from '../../shared/types.ts';
+  import { slotsOf } from '../../shared/buildings.ts';
   import { play } from '../audio/sfx.ts';
   import { tension } from '../audio/synth.ts';
-  import { game, onServerMsg, openRoom, starlightNow } from '../lib/game.svelte.ts';
+  import { game, onServerMsg, openRoom, serverNow, starlightNow } from '../lib/game.svelte.ts';
   import { ERROR_TEXT } from '../lib/messages.ts';
   import type { Net } from '../lib/net.ts';
   import { isReducedMotion, onSettings } from '../lib/settings.svelte.ts';
   import { Scene } from '../scene/Scene.ts';
   import Away from './Away.svelte';
   import Settings from './Settings.svelte';
+  import StructurePanel from './StructurePanel.svelte';
   import TopBar from './TopBar.svelte';
 
   let { code, name, onLeave }: { code: string; name: string; onLeave(): void } = $props();
@@ -19,9 +21,48 @@
   let scene = $state.raw<Scene | null>(null);
   let toast = $state('');
   let showSettings = $state(false);
+  let picked = $state<number | null>(null);
+  let hint = $state('');
+  let net: Net | null = null;
+
+  const act = (action: Action) => {
+    if (game.world) net?.act(action, game.world.prestiges);
+  };
+
+  // The world changes in place, so each message is noticed through its version.
+  const structures = $derived(game.version && game.world ? Object.values(game.world.structures) : []);
+  const freeSlots = $derived(
+    game.version ? structures.reduce((n, s) => n + slotsOf(s.stars.length) - s.buildings.length, 0) : 0,
+  );
+  const open = $derived(picked !== null && game.version && game.world?.structures[picked] ? picked : null);
+
+  function show(structure: number) {
+    picked = structure;
+    scene?.focus(structure);
+  }
+
+  /** The Build button: the biggest structure that still has room, or else the first. */
+  function build() {
+    if (open !== null) {
+      picked = null;
+      return;
+    }
+    const room = structures
+      .filter((s) => s.buildings.length < slotsOf(s.stars.length))
+      .sort((a, b) => b.stars.length - a.stars.length);
+    const first = room[0] ?? structures[0];
+    if (first) return show(first.id);
+    hint = 'Close a loop of three stars, then build inside it';
+    setTimeout(() => (hint = ''), 3000);
+  }
+
+  function cycle(step: number) {
+    const at = structures.findIndex((s) => s.id === open);
+    const next = structures[(at + step + structures.length) % structures.length];
+    if (next) show(next.id);
+  }
 
   onMount(() => {
-    let net: Net | null = null;
     let gone = false;
     // Events arrive before the snapshot that contains what they describe, so hold them until it lands.
     let waiting: GameEvent[] = [];
@@ -35,7 +76,7 @@
         scene?.setWorld(game.world!, game.me!);
         const events = waiting;
         waiting = [];
-        if (msg.t !== 'welcome') for (const e of events) show(e);
+        if (msg.t !== 'welcome') for (const e of events) announce(e);
       }
     });
 
@@ -43,7 +84,7 @@
       if (game.world) play(e, { mine, world: game.world, panAt: (star) => scene?.panAt(star) ?? 0 });
     }
 
-    function show(e: GameEvent) {
+    function announce(e: GameEvent) {
       scene?.event(e);
       const mine = 'by' in e && e.by === game.me;
       // Your own clicks were already heard the moment you made them.
@@ -55,9 +96,9 @@
     void Scene.create(host, {
       reducedMotion: isReducedMotion(),
       lowPower,
-      onAction: (action) => {
-        if (game.world) net?.act(action, game.world.prestiges);
-      },
+      onAction: act,
+      onPick: (structure) => (picked = structure),
+      now: serverNow,
       onClick: (star, earns) => {
         if (!game.me) return;
         sound(earns ? { t: 'earned', star, by: game.me, amount: 0 } : { t: 'clicked', star, by: game.me }, true);
@@ -115,7 +156,15 @@
     <Away away={game.away} onClose={() => (game.away = null)} />
   {/if}
 
-  <p class="toast" role="status" aria-live="polite">{toast}</p>
+  {#if open !== null}
+    <StructurePanel id={open} onAct={act} onCycle={cycle} onClose={() => (picked = null)} />
+  {/if}
+
+  <button class={['build', { ready: freeSlots > 0 }]} aria-expanded={open !== null} onclick={build}>
+    Build{#if freeSlots > 0}<span class="count">{freeSlots}</span>{/if}
+  </button>
+
+  <p class="toast" role="status" aria-live="polite">{toast || hint}</p>
 
   {#if game.fatal}
     <div class="cover">
@@ -143,6 +192,26 @@
     -webkit-touch-callout: none;
   }
   .sky :global(canvas) { display: block; position: absolute; inset: 0; }
+  .build {
+    position: absolute;
+    left: max(0.75rem, env(safe-area-inset-left));
+    bottom: max(0.75rem, env(safe-area-inset-bottom));
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  @media (max-width: 560px) {
+    .build[aria-expanded='true'] { display: none; }
+  }
+  .build.ready { border-color: var(--amber); }
+  .count {
+    min-width: 1.5rem;
+    border-radius: 999px;
+    background: var(--amber);
+    color: var(--void);
+    font-family: var(--mono);
+    font-size: 0.85rem;
+  }
   .status, .toast {
     position: absolute;
     left: 50%;
@@ -153,7 +222,7 @@
     pointer-events: none;
   }
   .status { bottom: max(1rem, env(safe-area-inset-bottom)); }
-  .toast { bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 2rem); color: var(--amber); }
+  .toast { z-index: 2; bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 2rem); color: var(--amber); }
   .cover { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(11, 10, 26, 0.8); }
   .cover .panel { display: flex; flex-direction: column; gap: 0.75rem; padding: 1.25rem; text-align: center; }
 </style>

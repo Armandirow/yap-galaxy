@@ -58,12 +58,13 @@ v1 non-goals now reversed **[Owner]:** scoreboard and prestige with permanent up
 - Removing a perimeter link dissolves the structure and refunds its buildings in full **[Builder]**. Remaining loops are not re-formed until a new link closes one.
 
 ## Buildings (stage 2)
-Slots: `min(5, floor(N/3))`. Anyone builds. Three levels; level L costs `base × 3^(L−1)`. Demolish refunds half. Repeats allowed.
-| Building | base | per level |
-|---|---|---|
-| Pulsar (click generator) | 100 | clicks the nearest locked star every few seconds; described in "Buildings" |
-| Prism | 150 | structure production +50% |
-| Spindle (long links) | 250 | +60 link length for links touching this perimeter (best only) |
+Slots: `min(5, floor(N/3))`. Anyone builds. Level L costs `base × 3^(L−1)`. Demolish refunds half; dissolving refunds all. Repeats allowed. **[Builder]** A Build button shows how many slots are free; a tap inside a structure opens its panel, and each slot is drawn inside the creature.
+| Building | base | levels | effect |
+|---|---|---|---|
+| Click generator | 100 | 20 | **[Owner]** every 5 s, sends clicks to the locked star nearest the structure that is within reach: 5 at level 1, doubling per level (and per `auto` upgrade). Clicks beyond what the star needs are lost. Half as often with nobody connected. |
+| Booster | 200 | 3 | **[Owner]** +25% per level to the Starlight of every other structure sharing at least one star |
+| Prism | 150 | 3 | +50% per level to its own structure |
+| Spindle (long links) | 250 | 3 | +60 link length per level for links touching this perimeter (best only) |
 
 ## Prestige (stage 2)
 - **[Owner]** One player is enough (with a confirm dialog). It resets the game for the whole room.
@@ -94,7 +95,7 @@ Comet, collapse and vote, Nova, `brighter`/`longer`/`keen` upgrades, per-star pa
 The server owns the state. `welcome` carries the whole sparse state; after that, deltas of changed entries at up to 10 Hz with a revision number, and a heartbeat every 2 s. A revision gap, or a socket that fell behind, gets a full state again. Actions carry the run number so clicks sent before a reset are dropped.
 
 ## Pacing targets (two players, 5 clicks/s each, greedy bot)
-First structure ≤ 2 min. The time to 450 stars is measured and reported (`pnpm test:pacing`), not asserted: the curve is steep on purpose.
+First structure ≤ 2 min; 450 stars unlocked between 60 and 180 min, with click generators (`pnpm test:pacing`). Measured: 100 to 104 min.
 
 Measured at stage 1, before the steeper curve: first structure 3-24 s; 450 stars unlocked at 96-109 min.
 
