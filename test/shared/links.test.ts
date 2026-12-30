@@ -3,7 +3,7 @@ import { distFromCentre } from '../../src/shared/map.ts';
 import { inPolygon, linkCost, linkLength, linkProblem, linkedStars, maxLength, signedArea } from '../../src/shared/links.ts';
 import { distToSegment } from '../../src/shared/geometry.ts';
 import type { World } from '../../src/shared/types.ts';
-import { addLink, addStructure, at, id, unlock, world } from './world.ts';
+import { addLink, addStructure, at, id, unlock, world } from './fixture.ts';
 
 /** The first seed whose sky satisfies the predicate. */
 function seeded(test: (w: World) => boolean): World {

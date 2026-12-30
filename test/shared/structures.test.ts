@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { newFaces } from '../../src/shared/structures.ts';
 import type { World } from '../../src/shared/types.ts';
-import { addLink, addStructure, id, world } from './world.ts';
+import { addLink, addStructure, id, world } from './fixture.ts';
 
 /** Adds the links one at a time; returns the faces each of them closed. */
 function weave(w: World, pairs: [number, number][]) {

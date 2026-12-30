@@ -1,166 +1,288 @@
-import { ABSENT_MS, COMET, OFFLINE } from './balance.ts';
-import { findCycle, linkProblem, weavers } from './constellations.ts';
-import { harvestValue, lightCost, linkCost, production } from './economy.ts';
-import { generateSky } from './sky.ts';
-import type { Action, Constellation, ErrorCode, GameEvent, Link, PlayerId, RoomState } from './types.ts';
+import { ABSENT_MS, MICRO, OFFLINE, REACH } from './balance.ts';
+import { chargeRate, chargeReach, clickPower, harvestValue, production } from './economy.ts';
+import { dist } from './geometry.ts';
+import { linkCost, linkProblem, structurePoints } from './links.ts';
+import { clicksNeeded, starAt, starsIn, startStars } from './map.ts';
+import { newFaces } from './structures.ts';
+import type {
+  Action, Changes, ErrorCode, GameEvent, Link, PlayerId, StarId, Structure, World,
+} from './types.ts';
 
-export type Step = { state: RoomState; events: GameEvent[] };
+export type Step = { events: GameEvent[]; changes: Changes };
 export type ApplyResult = ({ ok: true } & Step) | { ok: false; error: ErrorCode };
 export type ActionContext = { playerId: PlayerId; now: number };
-export type Away = { amount: number; ms: number };
+export type Away = { amount: number; unlocked: number; ms: number };
 
 const COLORS = [0, 1, 2, 3, 4, 5];
 const AWAY_REPORT_MS = 60_000;
 
-export function createRoom(seed: number, now: number): RoomState {
+export const newChanges = (): Changes => ({
+  stars: new Set(), links: new Set(), structures: new Set(), players: new Set(), meta: false,
+});
+
+export function mergeChanges(into: Changes, from: Changes): void {
+  for (const id of from.stars) into.stars.add(id);
+  for (const id of from.links) into.links.add(id);
+  for (const id of from.structures) into.structures.add(id);
+  for (const id of from.players) into.players.add(id);
+  into.meta ||= from.meta;
+}
+
+export function createWorld(seed: number, now: number, teamName: string): World {
+  const stars: World['stars'] = {};
+  for (const id of startStars(0)) stars[id] = { p: clicksNeeded(starAt(seed, id)!) * MICRO, u: 1 };
   return {
-    schemaVersion: 1, seed, skyIndex: 0, starlight: 0,
-    stars: generateSky(seed, 0), links: [], constellations: [],
-    upgrades: { brighter: 0, longer: 0, keen: 0 }, novas: 0, nextId: 1,
-    players: {}, connected: [],
-    simAt: now, away: null,
-    comet: null, nextCometAt: now + COMET.maxMs, cometCount: 0,
-    vote: null, remnants: [],
+    schemaVersion: 2, seed, teamName, starlight: 0, simAt: now, nextId: 1,
+    stars, links: {}, structures: {}, players: {}, connected: [], away: null,
+    stellar: 0, upgrades: { click: 0, auto: 0, yield: 0, reach: 0, start: 0 }, prestiges: 0,
+    runUnlocked: 0, runPlayers: [], best: { unlocked: 0, largest: 0, players: 0 },
   };
 }
 
-export function advance(state: RoomState, now: number): Step {
-  const simAt = Math.max(state.simAt, now);
-  let { starlight, away } = state;
-  if (state.connected.length > 0) {
-    starlight += (production(state) * (simAt - state.simAt)) / 1000;
-  } else if (away) {
-    const ms = Math.max(0, Math.min(simAt, away.since + OFFLINE.capMs) - state.simAt);
-    const gain = (production(state) * ms * OFFLINE.rate) / 1000;
-    starlight += gain;
-    away = { since: away.since, earned: away.earned + gain };
-  }
-  return { state: { ...state, starlight, away, simAt }, events: [] };
+const isUnlocked = (world: World, id: StarId): boolean => world.stars[id]?.u === 1;
+
+/** The record follows the run for as long as the run holds it. */
+function recordBest(world: World): void {
+  if (world.runUnlocked < world.best.unlocked) return;
+  const largest = Math.max(0, ...Object.values(world.structures).map((s) => s.stars.length));
+  world.best = {
+    unlocked: world.runUnlocked,
+    largest: Math.max(largest, world.runUnlocked === world.best.unlocked ? world.best.largest : 0),
+    players: world.runPlayers.length,
+  };
 }
 
-function act(state: RoomState, action: Action, ctx: ActionContext): ApplyResult {
-  const by = ctx.playerId;
-  const fail = (error: ErrorCode): ApplyResult => ({ ok: false, error });
-  const ok = (next: Partial<RoomState>, events: GameEvent[]): ApplyResult =>
-    ({ ok: true, state: { ...state, ...next }, events });
+/** Locked stars a structure can charge, nearest its centre first. */
+function candidates(world: World, s: Structure): StarId[] {
+  const points = structurePoints(world, s);
+  const reach = chargeReach(s);
+  const cx = Math.round(points.reduce((sum, p) => sum + p.x, 0) / points.length);
+  const cy = Math.round(points.reduce((sum, p) => sum + p.y, 0) / points.length);
+  const xs = points.map((p) => p.x);
+  const ys = points.map((p) => p.y);
+  const near = starsIn(
+    world.seed, Math.min(...xs) - reach, Math.min(...ys) - reach, Math.max(...xs) + reach, Math.max(...ys) + reach,
+  );
+  return near
+    .filter((star) => !isUnlocked(world, star.id) && points.some((p) => dist(p, star) <= reach))
+    .map((star) => ({ id: star.id, d: (star.x - cx) ** 2 + (star.y - cy) ** 2 }))
+    .sort((a, b) => a.d - b.d || a.id - b.id)
+    .map((c) => c.id);
+}
 
-  switch (action.t) {
-    case 'harvest': {
-      const star = state.stars[action.star];
-      if (!star) return fail('no_star');
-      if (!star.lit) return fail('unlit');
-      const amount = harvestValue(state, star.id);
-      return ok({ starlight: state.starlight + amount }, [{ t: 'harvested', star: star.id, by, amount }]);
-    }
-    case 'light': {
-      const star = state.stars[action.star];
-      if (!star) return fail('no_star');
-      if (star.lit) return fail('already_lit');
-      const cost = lightCost(state);
-      if (cost > state.starlight) return fail('poor');
-      const stars = state.stars.map((s) => (s.id === star.id ? { ...s, lit: true } : s));
-      return ok({ stars, starlight: state.starlight - cost }, [{ t: 'lit', star: star.id, by }]);
-    }
-    case 'link': {
-      const problem = linkProblem(state, action.a, action.b);
-      if (problem) return fail(problem);
-      const cost = linkCost(state, action.a, action.b);
-      if (cost > state.starlight) return fail('poor');
-      const cycle = findCycle(state.links, action.a, action.b);
-      const link: Link = {
-        id: state.nextId, a: Math.min(action.a, action.b), b: Math.max(action.a, action.b), by, paid: cost,
-      };
-      const next: Partial<RoomState> = {
-        links: [...state.links, link], starlight: state.starlight - cost, nextId: state.nextId + 1,
-      };
-      const events: GameEvent[] = [{ t: 'woven', link: link.id, by }];
-      if (cycle && !hasStarSet(state.constellations, cycle.stars)) {
-        const shape: Constellation = { id: state.nextId + 1, stars: cycle.stars, links: [...cycle.links, link.id] };
-        next.constellations = [...state.constellations, shape];
-        next.nextId = state.nextId + 2;
-        const count = weavers({ ...state, links: next.links! }, shape);
-        events.push({ t: 'constellation', id: shape.id, weavers: count });
-      }
-      return ok(next, events);
-    }
-    case 'unravel': {
-      const link = state.links.find((l) => l.id === action.link);
-      if (!link) return fail('no_link');
-      if (link.by !== by && !isLongGone(state, link.by, ctx.now)) return fail('not_yours');
-      return ok(
-        {
-          links: state.links.filter((l) => l.id !== link.id),
-          constellations: state.constellations.filter((c) => !c.links.includes(link.id)),
-          starlight: state.starlight + 0.5 * link.paid,
-        },
-        [{ t: 'unravelled', a: link.a, b: link.b, by }],
-      );
-    }
-    default:
-      return fail('not_ready');
+/** Points every structure without a live target at its next one. */
+function retarget(world: World, changes: Changes, cache = new Map<number, StarId[]>()): void {
+  for (const s of Object.values(world.structures)) {
+    if (s.target !== null && !isUnlocked(world, s.target)) continue;
+    let list = cache.get(s.id);
+    if (!list) cache.set(s.id, (list = candidates(world, s)));
+    const next = list.find((id) => !isUnlocked(world, id)) ?? null;
+    if (next === s.target) continue;
+    s.target = next;
+    changes.structures.add(s.id);
   }
 }
 
-function hasStarSet(shapes: Constellation[], stars: number[]): boolean {
-  const key = (ids: number[]) => [...ids].sort((a, b) => a - b).join();
-  const wanted = key(stars);
-  return shapes.some((c) => key(c.stars) === wanted);
+function addClicks(world: World, id: StarId, micro: number, changes: Changes): boolean {
+  const needed = clicksNeeded(starAt(world.seed, id)!) * MICRO;
+  const p = Math.min(needed, (world.stars[id]?.p ?? 0) + micro);
+  const u = p >= needed ? 1 : 0;
+  world.stars[id] = { p, u };
+  changes.stars.add(id);
+  if (!u) return false;
+  world.runUnlocked++;
+  changes.meta = true;
+  return true;
 }
 
-function isLongGone(state: RoomState, id: PlayerId, now: number): boolean {
-  if (state.connected.includes(id)) return false;
-  const player = state.players[id];
+/** Structures click their targets for `ms` milliseconds, jumping from one unlock to the next. */
+function charge(world: World, ms: number, scale: number, events: GameEvent[], changes: Changes): number {
+  const cache = new Map<number, StarId[]>();
+  let unlocked = 0;
+  retarget(world, changes, cache);
+  for (let left = ms; left > 0;) {
+    const rates = new Map<StarId, number>();
+    for (const s of Object.values(world.structures)) {
+      if (s.target !== null) rates.set(s.target, (rates.get(s.target) ?? 0) + chargeRate(world, s));
+    }
+    if (rates.size === 0) break;
+    let step = left;
+    for (const [id, full] of rates) {
+      const rate = Math.floor(full * scale);
+      const rest = clicksNeeded(starAt(world.seed, id)!) * MICRO - (world.stars[id]?.p ?? 0);
+      step = Math.min(step, Math.ceil(rest / rate));
+    }
+    let any = false;
+    for (const [id, full] of rates) {
+      if (!addClicks(world, id, Math.floor(full * scale) * step, changes)) continue;
+      any = true;
+      unlocked++;
+      events.push({ t: 'unlocked', star: id, by: null });
+    }
+    left -= step;
+    if (any) retarget(world, changes, cache);
+  }
+  if (unlocked > 0) recordBest(world);
+  return unlocked;
+}
+
+export function advance(world: World, now: number): Step {
+  const events: GameEvent[] = [];
+  const changes = newChanges();
+  const from = world.simAt;
+  const to = Math.max(from, now);
+  world.simAt = to;
+  if (to === from) return { events, changes };
+  if (world.connected.length > 0) {
+    world.starlight += (production(world) * (to - from)) / 1000;
+    charge(world, to - from, 1, events, changes);
+  } else if (world.away) {
+    const ms = Math.max(0, Math.min(to, world.away.since + OFFLINE.capMs) - from);
+    if (ms === 0) return { events, changes };
+    const earned = (production(world) * ms * OFFLINE.rate) / 1000;
+    world.starlight += earned;
+    world.away.earned += earned;
+    // Nobody is there to watch, so the unlocks are only counted.
+    world.away.unlocked += charge(world, ms, OFFLINE.rate, [], changes);
+    changes.meta = true;
+  }
+  return { events, changes };
+}
+
+function isLongGone(world: World, id: PlayerId, now: number): boolean {
+  if (world.connected.includes(id)) return false;
+  const player = world.players[id];
   return !player || now - player.lastSeenAt >= ABSENT_MS;
 }
 
-export function apply(state: RoomState, action: Action, ctx: ActionContext): ApplyResult {
-  const advanced = advance(state, ctx.now);
-  const result = act(advanced.state, action, ctx);
-  return result.ok ? { ...result, events: [...advanced.events, ...result.events] } : result;
+/** Checks everything before touching the world, so a refusal changes nothing. */
+function act(world: World, action: Action, ctx: ActionContext, step: Step): ErrorCode | null {
+  const { events, changes } = step;
+  const by = ctx.playerId;
+
+  switch (action.t) {
+    case 'click': {
+      const star = starAt(world.seed, action.star);
+      if (!star) return 'no_star';
+      if (isUnlocked(world, star.id)) {
+        if (!Object.values(world.links).some((l) => l.a === star.id || l.b === star.id)) return 'unlinked';
+        const amount = harvestValue(world, star);
+        world.starlight += amount;
+        changes.meta = true;
+        events.push({ t: 'earned', star: star.id, by, amount });
+        return null;
+      }
+      const reach = REACH + 20 * world.upgrades.reach;
+      const near = starsIn(world.seed, star.x - reach, star.y - reach, star.x + reach, star.y + reach);
+      if (!near.some((s) => isUnlocked(world, s.id) && dist(s, star) <= reach)) return 'too_far';
+      events.push({ t: 'clicked', star: star.id, by });
+      if (addClicks(world, star.id, clickPower(world) * MICRO, changes)) {
+        events.push({ t: 'unlocked', star: star.id, by });
+        retarget(world, changes);
+      }
+      return null;
+    }
+    case 'link': {
+      const problem = linkProblem(world, action.a, action.b);
+      if (problem) return problem;
+      const cost = linkCost(world, action.a, action.b);
+      if (cost > world.starlight) return 'poor';
+      const link: Link = {
+        id: world.nextId++, a: Math.min(action.a, action.b), b: Math.max(action.a, action.b), by, paid: cost,
+      };
+      world.links[link.id] = link;
+      world.starlight -= cost;
+      changes.links.add(link.id);
+      changes.meta = true;
+      events.push({ t: 'woven', link: link.id, by });
+      for (const face of newFaces(world, link.id)) {
+        const weavers = new Set(face.links.map((id) => world.links[id]!.by)).size;
+        const structure: Structure = { id: world.nextId++, ...face, weavers, target: null, buildings: [] };
+        world.structures[structure.id] = structure;
+        changes.structures.add(structure.id);
+        events.push({ t: 'structure', id: structure.id, weavers });
+      }
+      retarget(world, changes);
+      return null;
+    }
+    case 'unravel': {
+      const link = world.links[action.link];
+      if (!link) return 'no_link';
+      if (link.by !== by && !isLongGone(world, link.by, ctx.now)) return 'not_yours';
+      delete world.links[link.id];
+      world.starlight += 0.5 * link.paid;
+      changes.links.add(link.id);
+      changes.meta = true;
+      events.push({ t: 'unravelled', a: link.a, b: link.b, by });
+      for (const s of Object.values(world.structures)) {
+        if (!s.links.includes(link.id)) continue;
+        const refund = s.buildings.reduce((total, b) => total + b.spent, 0);
+        world.starlight += refund;
+        delete world.structures[s.id];
+        changes.structures.add(s.id);
+        events.push({ t: 'dissolved', id: s.id, refund });
+      }
+      return null;
+    }
+    case 'name': {
+      const name = action.name.trim();
+      if (!name || name.length > 24) return 'not_ready';
+      world.teamName = name;
+      changes.meta = true;
+      return null;
+    }
+    default:
+      return 'not_ready';
+  }
 }
 
-export function join(state: RoomState, p: { id: PlayerId; name: string }, now: number): Step & { away: Away | null } {
-  const { state: current, events } = advance(state, now);
-  if (current.connected.includes(p.id)) return { state: current, events, away: null };
+export function apply(world: World, action: Action, ctx: ActionContext): ApplyResult {
+  const step = advance(world, ctx.now);
+  const error = act(world, action, ctx, step);
+  if (error) return { ok: false, error };
+  if (!world.runPlayers.includes(ctx.playerId)) {
+    world.runPlayers.push(ctx.playerId);
+    step.changes.meta = true;
+  }
+  recordBest(world);
+  return { ok: true, ...step };
+}
 
-  const existing = current.players[p.id];
-  const held = new Set(current.connected.map((id) => current.players[id]?.color));
-  const rostered = new Set(Object.values(current.players).filter((x) => x.id !== p.id).map((x) => x.color));
+export function join(world: World, p: { id: PlayerId; name: string }, now: number): Step & { away: Away | null } {
+  const step = advance(world, now);
+  if (world.connected.includes(p.id)) return { ...step, away: null };
+
+  const existing = world.players[p.id];
+  const held = new Set(world.connected.map((id) => world.players[id]?.color));
+  const rostered = new Set(Object.values(world.players).filter((x) => x.id !== p.id).map((x) => x.color));
   const color =
     existing && !held.has(existing.color)
       ? existing.color
       : (COLORS.find((c) => !held.has(c) && !rostered.has(c)) ?? COLORS.find((c) => !held.has(c)) ?? 0);
 
   let away: Away | null = null;
-  const gone = current.away;
-  if (current.connected.length === 0 && gone && gone.earned > 0 && now - gone.since >= AWAY_REPORT_MS) {
-    away = { amount: gone.earned, ms: now - gone.since };
+  const gone = world.away;
+  if (world.connected.length === 0 && gone && (gone.earned > 0 || gone.unlocked > 0) && now - gone.since >= AWAY_REPORT_MS) {
+    away = { amount: gone.earned, unlocked: gone.unlocked, ms: now - gone.since };
   }
-  const player = { id: p.id, name: p.name, color, lastSeenAt: now, lastSeq: existing?.lastSeq ?? 0 };
-  return {
-    state: {
-      ...current,
-      players: { ...current.players, [p.id]: player },
-      connected: [...current.connected, p.id],
-      away: null,
-    },
-    events: [...events, { t: 'join', by: p.id }],
-    away,
-  };
+  world.players[p.id] = { id: p.id, name: p.name, color, lastSeenAt: now, lastSeq: existing?.lastSeq ?? 0 };
+  world.connected.push(p.id);
+  world.away = null;
+  step.changes.players.add(p.id);
+  step.changes.meta = true;
+  step.events.push({ t: 'join', by: p.id });
+  return { ...step, away };
 }
 
-export function leave(state: RoomState, playerId: PlayerId, now: number): Step {
-  const { state: current, events } = advance(state, now);
-  const player = current.players[playerId];
-  if (!player || !current.connected.includes(playerId)) return { state: current, events };
-  const connected = current.connected.filter((id) => id !== playerId);
-  return {
-    state: {
-      ...current,
-      connected,
-      players: { ...current.players, [playerId]: { ...player, lastSeenAt: now } },
-      away: connected.length === 0 ? { since: current.simAt, earned: 0 } : current.away,
-    },
-    events: [...events, { t: 'leave', by: playerId }],
-  };
+export function leave(world: World, playerId: PlayerId, now: number): Step {
+  const step = advance(world, now);
+  const player = world.players[playerId];
+  if (!player || !world.connected.includes(playerId)) return step;
+  world.connected = world.connected.filter((id) => id !== playerId);
+  player.lastSeenAt = now;
+  if (world.connected.length === 0) world.away = { since: world.simAt, earned: 0, unlocked: 0 };
+  step.changes.players.add(playerId);
+  step.changes.meta = true;
+  step.events.push({ t: 'leave', by: playerId });
+  return step;
 }

@@ -1,173 +1,261 @@
 import { describe, expect, it } from 'vitest';
-import { STAR_COST_BASE, STAR_COST_GROWTH } from '../../src/shared/balance.ts';
-import { displayStarlight, linkCost, lightCost, production, weaveProgress } from '../../src/shared/economy.ts';
-import { advance, apply, createRoom, join, leave } from '../../src/shared/sim.ts';
-import type { Action, RoomState } from '../../src/shared/types.ts';
-import { fixture, link, star } from './fixture.ts';
+import { MICRO } from '../../src/shared/balance.ts';
+import { chargeRate, chargeReach, clickPower, displayStarlight, harvestValue, production } from '../../src/shared/economy.ts';
+import { clicksNeeded, distFromCentre, startStars } from '../../src/shared/map.ts';
+import { linkCost } from '../../src/shared/links.ts';
+import { advance, apply, createWorld, join, leave } from '../../src/shared/sim.ts';
+import type { Action, World } from '../../src/shared/types.ts';
+import { addLink, addStructure, at, id, player, unlock, world } from './fixture.ts';
 
-const DAY = 86_400_000;
 const HOUR = 3_600_000;
-const stars = () => [
-  star(0, 0, 0), star(1, 200, 0), star(2, 100, 120),
-  star(3, 100, -120, false, 4), star(4, 100, 240), star(5, 400, 400),
-];
-
-function run(state: RoomState, action: Action, playerId = 'p1', now = state.simAt) {
-  const result = apply(state, action, { playerId, now });
+const act = (w: World, action: Action, playerId = 'p1', now = w.simAt) => apply(w, action, { playerId, now });
+const must = (w: World, action: Action, playerId = 'p1', now = w.simAt) => {
+  const result = act(w, action, playerId, now);
   if (!result.ok) throw new Error(result.error);
   return result;
-}
-const refusal = (state: RoomState, action: Action, playerId = 'p1', now = state.simAt) => {
-  const result = apply(state, action, { playerId, now });
-  return result.ok ? null : result.error;
 };
-/** p1 weaves 0-1 and 0-2, p2 closes 1-2. */
-function triangle(start = fixture(stars())) {
-  let s = run(start, { t: 'link', a: 0, b: 1 }).state;
-  s = run(s, { t: 'link', a: 2, b: 0 }).state;
-  return run(s, { t: 'link', a: 1, b: 2 }, 'p2');
+const error = (result: ReturnType<typeof act>) => (result.ok ? null : result.error);
+const click = (star: number): Action => ({ t: 'click', star });
+const link = (a: number, b: number): Action => ({ t: 'link', a, b });
+
+const [A, B, C] = [id(0, 0), id(1, 0), id(0, 1)];
+
+/** A world with a triangle woven by the rules over the three starting stars. */
+function triangle(weavers: string[] = ['p1', 'p1', 'p1']): World {
+  const w = world();
+  unlock(w, A, B, C);
+  [[A, B], [B, C], [C, A]].forEach(([a, b], i) => must(w, link(a!, b!), weavers[i]));
+  return w;
 }
 
-describe('createRoom', () => {
-  it('starts empty, with a sky and no one connected', () => {
-    const s = createRoom(7, 500);
-    expect(s).toMatchObject({ starlight: 0, connected: [], away: null, simAt: 500, skyIndex: 0 });
-    expect(s.stars).toHaveLength(24);
+describe('createWorld', () => {
+  it('starts with three unlocked stars and nothing else', () => {
+    const w = createWorld(5, 1000, 'Team ABCD');
+    expect(Object.keys(w.stars).map(Number).sort()).toEqual([...startStars(0)].sort());
+    expect(Object.values(w.stars).every((s) => s.u === 1)).toBe(true);
+    expect([w.starlight, w.runUnlocked, w.simAt, w.teamName]).toEqual([0, 0, 1000, 'Team ABCD']);
   });
 });
 
-describe('light and harvest', () => {
-  it('lights a star and charges lightCost', () => {
-    const s = fixture(stars().map((x) => (x.id > 2 ? { ...x, lit: false } : x)));
-    expect(lightCost(s)).toBeCloseTo(STAR_COST_BASE * STAR_COST_GROWTH);
-    const { state, events } = run(s, { t: 'light', star: 3 });
-    expect(state.stars[3]!.lit).toBe(true);
-    expect(state.starlight).toBeCloseTo(1000 - STAR_COST_BASE * STAR_COST_GROWTH);
-    expect(events).toEqual([{ t: 'lit', star: 3, by: 'p1' }]);
-    expect(s.stars[3]!.lit).toBe(false);
-    expect(refusal(state, { t: 'light', star: 3 })).toBe('already_lit');
+describe('clicking', () => {
+  const locked = id(-1, 0);
+
+  it('unlocks a neighbour after the clicks it needs', () => {
+    const w = createWorld(1, 0, 't');
+    w.connected = ['p1'];
+    const needed = clicksNeeded(at(w, -1, 0));
+    for (let i = 1; i < needed; i++) must(w, click(locked));
+    expect(w.stars[locked]).toEqual({ p: (needed - 1) * MICRO, u: 0 });
+    const last = must(w, click(locked));
+    expect(w.stars[locked]).toEqual({ p: needed * MICRO, u: 1 });
+    expect(w.runUnlocked).toBe(1);
+    expect(w.best.unlocked).toBe(1);
+    expect(last.events.map((e) => e.t)).toEqual(['clicked', 'unlocked']);
   });
 
-  it('refuses lighting without funds', () => {
-    expect(refusal(fixture(stars(), { starlight: 0 }), { t: 'light', star: 3 })).toBe('poor');
+  it('lets two players fill the same star', () => {
+    const w = world();
+    const needed = clicksNeeded(at(w, -1, 0));
+    unlock(w, A);
+    for (let i = 0; i < needed; i++) must(w, click(locked), i % 2 ? 'p2' : 'p1');
+    expect(w.stars[locked]!.u).toBe(1);
+    expect(w.runPlayers.sort()).toEqual(['p1', 'p2']);
+    expect(w.best.players).toBe(2);
   });
 
-  it('pays magnitude times the harvest multiplier for a lit star', () => {
-    const s = fixture([star(0, 0, 0, true, 4), star(1, 100, 0, false)], { upgrades: { brighter: 0, longer: 0, keen: 1 } });
-    expect(run(s, { t: 'harvest', star: 0 }).state.starlight).toBe(1012);
-    expect(refusal(s, { t: 'harvest', star: 1 })).toBe('unlit');
-    expect(refusal(s, { t: 'harvest', star: 9 })).toBe('no_star');
+  it('refuses a locked star out of reach', () => {
+    const w = world();
+    unlock(w, A);
+    expect(error(act(w, click(id(5, 0))))).toBe('too_far');
+    w.upgrades.reach = 20;
+    expect(error(act(w, click(id(5, 0))))).toBeNull();
+  });
+
+  it('refuses a missing star and an unlocked, unlinked one', () => {
+    const w = createWorld(1, 0, 't');
+    expect(error(act(w, click(-4)))).toBe('no_star');
+    expect(error(act(w, click(A)))).toBe('unlinked');
+  });
+
+  it('earns by magnitude, distance ring and click power on a linked star', () => {
+    const w = world({ starlight: 0 });
+    const far = id(6, 0);
+    addLink(w, far, id(7, 0));
+    const star = at(w, 6, 0);
+    expect(Math.floor(distFromCentre(star) / 600)).toBe(1);
+    expect(harvestValue(w, star)).toBe(star.mag * 2);
+    const result = must(w, click(far));
+    expect(w.starlight).toBe(star.mag * 2);
+    expect(result.events).toContainEqual({ t: 'earned', star: far, by: 'p1', amount: star.mag * 2 });
+    w.upgrades.click = 2;
+    expect(clickPower(w)).toBe(3);
+    expect(harvestValue(w, star)).toBe(star.mag * 6);
   });
 });
 
 describe('linking', () => {
-  it('charges, records what was paid, and weaves a two-colour triangle', () => {
-    const s = fixture(stars());
-    const first = run(s, { t: 'link', a: 1, b: 0 });
-    expect(first.state.links[0]).toMatchObject({ a: 0, b: 1, by: 'p1', paid: 20 });
-    expect(first.state.starlight).toBe(980);
-    const { state, events } = triangle(s);
-    expect(state.constellations).toHaveLength(1);
-    expect(state.constellations[0]!.links).toHaveLength(3);
-    expect(events.map((e) => e.t)).toEqual(['woven', 'constellation']);
-    expect(events[1]).toMatchObject({ weavers: 2 });
-    expect(weaveProgress(state)).toEqual({ woven: 3, total: 6, needed: 4 });
+  it('gives the first link free and leaves the world alone when too poor', () => {
+    const w = createWorld(1, 0, 't');
+    w.connected = ['p1'];
+    must(w, link(A, B));
+    expect(Object.values(w.links)).toMatchObject([{ a: A, b: B, by: 'p1', paid: 0 }]);
+    const before = structuredClone(w);
+    expect(error(act(w, link(B, C)))).toBe('poor');
+    expect(w).toEqual(before);
   });
 
-  it('refuses the second spender and never goes negative', () => {
-    const s = fixture(stars(), { starlight: linkCost(fixture(stars()), 0, 1) });
-    const after = run(s, { t: 'link', a: 0, b: 1 }).state;
-    expect(refusal(after, { t: 'link', a: 0, b: 2 }, 'p2')).toBe('poor');
-    expect(after.starlight).toBeGreaterThanOrEqual(0);
+  it('charges the link cost', () => {
+    const w = world();
+    unlock(w, A, B, C);
+    must(w, link(A, B));
+    const cost = linkCost(w, B, C);
+    must(w, link(B, C));
+    expect(w.starlight).toBe(1000 - cost);
   });
 
-  it('refuses the second of two crossing links', () => {
-    const s = fixture([star(0, 0, 0), star(1, 200, 0), star(2, 100, 100), star(3, 100, -100)]);
-    const after = run(s, { t: 'link', a: 0, b: 1 }).state;
-    expect(refusal(after, { t: 'link', a: 2, b: 3 }, 'p2')).toBe('crosses');
+  it('turns a triangle into a structure that produces', () => {
+    const w = triangle();
+    const [structure] = Object.values(w.structures);
+    expect(structure!.weavers).toBe(1);
+    expect(structure!.target).not.toBeNull();
+    expect(production(w)).toBeCloseTo(0.1 * 3 ** 1.5);
+    expect(w.best.largest).toBe(3);
+  });
+
+  it('pays half again when two players wove it', () => {
+    expect(production(triangle(['p1', 'p2', 'p1']))).toBeCloseTo(0.15 * 3 ** 1.5);
+  });
+
+  it('refunds half a link and dissolves the structures on it', () => {
+    const w = triangle();
+    const made = Object.values(w.links).find((l) => l.paid > 0)!;
+    const funds = w.starlight;
+    w.structures[Object.keys(w.structures)[0]!]!.buildings = [{ kind: 'prism', level: 1, spent: 150 }];
+    const result = must(w, { t: 'unravel', link: made.id });
+    expect(w.starlight).toBe(funds + made.paid / 2 + 150);
+    expect(w.structures).toEqual({});
+    expect(result.events.map((e) => e.t)).toEqual(['unravelled', 'dissolved']);
+    expect([...result.changes.links]).toEqual([made.id]);
+    expect(result.changes.structures.size).toBe(1);
+  });
+
+  it('lets only the weaver unravel until they have been gone a day', () => {
+    const w = world();
+    const made = addLink(w, A, B, 'p1');
+    expect(error(act(w, { t: 'unravel', link: made.id }, 'p2'))).toBe('not_yours');
+    w.connected = ['p2'];
+    expect(error(act(w, { t: 'unravel', link: made.id }, 'p2', 86_400_000))).toBeNull();
+    expect(error(act(w, { t: 'unravel', link: 999 }))).toBe('no_link');
+  });
+
+  it('answers not_ready for what stage two brings, and renames the team', () => {
+    const w = world();
+    expect(error(act(w, { t: 'prestige' }))).toBe('not_ready');
+    must(w, { t: 'name', name: '  Weavers  ' });
+    expect(w.teamName).toBe('Weavers');
+    expect(error(act(w, { t: 'name', name: '   ' }))).toBe('not_ready');
   });
 });
 
-describe('unravel', () => {
-  it('refunds half and dissolves the constellation', () => {
-    const woven = triangle().state;
-    const first = woven.links[0]!;
-    const { state, events } = run(woven, { t: 'unravel', link: first.id });
-    expect(state.starlight).toBeCloseTo(woven.starlight + first.paid / 2);
-    expect(state.links).toHaveLength(2);
-    expect(state.constellations).toHaveLength(0);
-    expect(events).toEqual([{ t: 'unravelled', a: 0, b: 1, by: 'p1' }]);
-    expect(refusal(state, { t: 'unravel', link: first.id })).toBe('no_link');
+describe('auto-charge', () => {
+  it('clicks the locked star nearest the centre and never links', () => {
+    const w = triangle();
+    const structure = Object.values(w.structures)[0]!;
+    const target = structure.target!;
+    expect(chargeRate(w, structure)).toBe(300);
+    expect(chargeReach(structure)).toBe(260);
+    const step = advance(w, 1000);
+    expect(w.stars[target]).toEqual({ p: 300_000, u: 0 });
+    expect([...step.changes.stars]).toEqual([target]);
+    const links = Object.keys(w.links).length;
+    const done = advance(w, 10 * 60_000);
+    expect(w.stars[target]!.u).toBe(1);
+    expect(done.events).toContainEqual({ t: 'unlocked', star: target, by: null });
+    expect(structure.target).not.toBe(target);
+    expect(Object.keys(w.links)).toHaveLength(links);
+    expect(w.runUnlocked).toBeGreaterThan(1);
   });
 
-  it('is only for the creator until they have been away a day', () => {
-    const s = fixture(stars(), { links: [link(10, 0, 1)] });
-    expect(refusal(s, { t: 'unravel', link: 10 }, 'p2')).toBe('not_yours');
-    const gone = leave(s, 'p1', 0).state;
-    expect(refusal(gone, { t: 'unravel', link: 10 }, 'p2', DAY - 1)).toBe('not_yours');
-    expect(refusal(gone, { t: 'unravel', link: 10 }, 'p2', DAY)).toBeNull();
-  });
-});
-
-describe('time', () => {
-  it('earns the same in one advance of an hour as in 3600 of a second', () => {
-    const s = triangle().state;
-    let stepped = s;
-    for (let i = 1; i <= 3600; i++) stepped = advance(stepped, i * 1000).state;
-    expect(stepped.starlight / advance(s, HOUR).state.starlight).toBeCloseTo(1, 9);
-    expect(displayStarlight(s, HOUR)).toBeCloseTo(advance(s, HOUR).state.starlight);
+  it('gives the same sky after one hour in one step or in ticks', () => {
+    const once = triangle();
+    const ticked = structuredClone(once);
+    advance(once, HOUR);
+    for (let t = 100; t <= HOUR; t += 100) advance(ticked, t);
+    expect(ticked.stars).toEqual(once.stars);
+    expect(ticked.structures).toEqual(once.structures);
+    expect(ticked.runUnlocked).toBe(once.runUnlocked);
+    expect(Math.abs(ticked.starlight / once.starlight - 1)).toBeLessThan(1e-6);
   });
 
-  it('earns half while empty, capped at eight hours', () => {
-    const empty = leave(leave(fixture(stars(), { starlight: 0 }), 'p1', 0).state, 'p2', 0).state;
-    const rate = production(empty);
-    expect(advance(empty, 2 * HOUR).state.starlight).toBeCloseTo(rate * 7200 * 0.5);
-    let late = advance(empty, 6 * HOUR).state;
-    late = advance(late, 20 * HOUR).state;
-    expect(late.starlight).toBeCloseTo(rate * 8 * 3600 * 0.5);
-    expect(late.away!.earned).toBeCloseTo(late.starlight);
+  it('runs at half speed with nobody connected, for eight hours at most', () => {
+    const live = triangle();
+    const empty = structuredClone(live);
+    leave(empty, 'p1', 0);
+    leave(empty, 'p2', 0);
+    advance(live, 4 * HOUR);
+    advance(empty, 8 * HOUR);
+    const unlocked = (w: World) => Object.keys(w.stars).filter((s) => w.stars[s]!.u).sort();
+    expect(unlocked(empty)).toEqual(unlocked(live));
+    expect(empty.away!.earned).toBeCloseTo((production(empty) * 8 * HOUR) / 2000);
+    expect(empty.away!.unlocked).toBe(live.runUnlocked);
+    const stars = structuredClone(empty.stars);
+    const starlight = empty.starlight;
+    advance(empty, 30 * HOUR);
+    expect(empty.stars).toEqual(stars);
+    expect(empty.starlight).toBe(starlight);
+    expect(empty.simAt).toBe(30 * HOUR);
   });
 
-  it('changes nothing when time runs backwards', () => {
-    const s = fixture(stars(), { simAt: 10_000 });
-    const { state } = advance(s, 5_000);
-    expect(state.starlight).toBe(1000);
-    expect(state.simAt).toBe(10_000);
+  it('ignores a clock that goes backwards', () => {
+    const w = triangle();
+    advance(w, 5000);
+    const before = structuredClone(w);
+    advance(w, 4000);
+    expect(w).toEqual(before);
+  });
+
+  it('advances 200 structures through eight hours quickly', () => {
+    const w = world();
+    for (let n = 0; n < 200; n++) {
+      const i = (n % 20) * 3 - 30;
+      const j = Math.floor(n / 20) * 3 - 15;
+      addStructure(w, [id(i, j), id(i + 1, j), id(i, j + 1)]);
+    }
+    const started = performance.now();
+    advance(w, 8 * HOUR);
+    expect(performance.now() - started).toBeLessThan(2000);
+    expect(w.runUnlocked).toBeGreaterThan(1000);
+  });
+
+  it('extrapolates the pool from the last step', () => {
+    const w = triangle();
+    expect(displayStarlight(w, 10_000)).toBeCloseTo(w.starlight + production(w) * 10);
   });
 });
 
 describe('join and leave', () => {
-  const room = () => createRoom(1, 0);
-  const enter = (s: RoomState, id: string, now = 0) => join(s, { id, name: id }, now);
-
-  it('hands out distinct colours and lets a returning player keep theirs', () => {
-    let s = enter(enter(room(), 'a').state, 'b').state;
-    expect([s.players.a!.color, s.players.b!.color]).toEqual([0, 1]);
-    s = leave(s, 'a', 0).state;
-    s = enter(s, 'c').state;
-    expect(s.players.c!.color).toBe(2);
-    expect(enter(s, 'a').state.players.a!.color).toBe(0);
+  it('seats a player with a free colour and records what changed', () => {
+    const w = createWorld(1, 0, 't');
+    const first = join(w, { id: 'a', name: 'Ada' }, 0);
+    join(w, { id: 'b', name: 'Bo' }, 0);
+    expect(w.connected).toEqual(['a', 'b']);
+    expect(w.players.a!.color).not.toBe(w.players.b!.color);
+    expect([...first.changes.players]).toEqual(['a']);
+    expect(first.changes.meta).toBe(true);
+    expect(first.events).toEqual([{ t: 'join', by: 'a' }]);
+    expect(join(w, { id: 'a', name: 'Ada' }, 0).events).toEqual([]);
   });
 
-  it('reuses an absent colour only when all six are taken, and moves a returner whose colour is held', () => {
-    let s = room();
-    for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) s = enter(s, id).state;
-    s = leave(s, 'b', 0).state;
-    s = enter(s, 'g').state;
-    expect(s.players.g!.color).toBe(1);
-    s = leave(s, 'c', 0).state;
-    expect(enter(s, 'b').state.players.b!.color).toBe(2);
-  });
-
-  it('reports what was earned while empty, once, after at least a minute', () => {
-    let s = leave(enter(room(), 'a').state, 'a', 0).state;
-    expect(enter(s, 'a', 30_000).away).toBeNull();
-    const back = enter(s, 'a', 120_000);
-    expect(back.away!.ms).toBe(120_000);
-    expect(back.away!.amount).toBeCloseTo(back.state.starlight);
-    expect(back.state.away).toBeNull();
-    s = enter(back.state, 'b', 130_000).state;
-    expect(leave(s, 'a', 140_000).state.away).toBeNull();
-    expect(leave(s, 'a', 140_000).events).toEqual([{ t: 'leave', by: 'a' }]);
+  it('reports what was made while everyone was away', () => {
+    const w = triangle();
+    w.players = { p1: player('p1', 0) };
+    w.connected = ['p1'];
+    leave(w, 'p1', 0);
+    const back = join(w, { id: 'p1', name: 'p1' }, 2 * HOUR);
+    expect(back.away!.ms).toBe(2 * HOUR);
+    expect(back.away!.amount).toBeCloseTo((production(w) * 2 * HOUR) / 2000);
+    expect(back.away!.unlocked).toBeGreaterThan(0);
+    expect(back.events).toEqual([{ t: 'join', by: 'p1' }]);
+    expect(w.away).toBeNull();
   });
 });
