@@ -4,6 +4,7 @@
   import type { Action, GameEvent } from '../../shared/types.ts';
   import { slotsOf } from '../../shared/buildings.ts';
   import { stellarGain } from '../../shared/prestige.ts';
+  import { startMusic } from '../audio/music.ts';
   import { chirp, play } from '../audio/sfx.ts';
   import { tension } from '../audio/synth.ts';
   import { game, onServerMsg, openRoom, serverNow, starlightNow } from '../lib/game.svelte.ts';
@@ -31,6 +32,7 @@
   let pinging = $state(false);
   let emotes = $state<{ id: number; who: string; text: string }[]>([]);
   let emoteSeq = 0;
+  let spoken = $state('');
 
   $effect(() => {
     scene?.setPinging(pinging);
@@ -119,6 +121,7 @@
 
     function announce(e: GameEvent) {
       scene?.event(e);
+      if (e.t === 'structure') spoken = `A structure of ${game.world?.structures[e.id]?.stars.length ?? 3} stars woke`;
       if (e.t === 'prestiged') {
         reborn++;
         picked = null;
@@ -155,6 +158,7 @@
       if (game.world) created.setWorld(game.world, game.me!);
     });
     net = openRoom(code, name);
+    const stopMusic = startMusic(() => scene?.visibleStructureHeights() ?? []);
     if (new URLSearchParams(location.search).has('e2e')) {
       window.__loom = { screenPos: (id) => scene!.screenPos(id), world: () => (scene ? game.world : null) };
     }
@@ -163,6 +167,7 @@
       gone = true;
       stopListening();
       stopWatching();
+      stopMusic();
       net?.close();
       scene?.destroy();
       delete window.__loom;
@@ -234,6 +239,8 @@
       if (game.me) emoted(game.me, emote);
     }}
   />
+
+  <p class="spoken" aria-live="polite">{spoken}</p>
 
   <ul class="emotes" aria-live="polite">
     {#each emotes as e (e.id)}<li>{e.who} {e.text}</li>{/each}
@@ -316,6 +323,7 @@
     font-family: var(--mono);
     font-size: 0.85rem;
   }
+  .spoken { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
   .emotes {
     position: absolute;
     top: 4.5rem;

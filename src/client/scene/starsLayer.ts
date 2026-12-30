@@ -11,6 +11,8 @@ export const CORE_RADIUS = { 1: 7, 2: 10, 4: 14 } as const;
 const TINT = { 1: 0x9be8ff, 2: 0x7b5cff, 4: 0xffb443 } as const;
 /** Below this zoom the progress numbers are too small to read. */
 const LABEL_ZOOM = 0.55;
+/** Rings are noise when the whole sky is in view. */
+const DETAIL_ZOOM = 0.5;
 
 type Kind = 'far' | 'reach' | 'lit' | 'linked';
 
@@ -125,6 +127,8 @@ export class StarsLayer {
         const angle = calm ? view.phase : time / 1400 + view.phase;
         view.moon.position.set(Math.cos(angle) * (core + 9), Math.sin(angle) * (core + 9));
       }
+      view.progress.visible = zoom >= DETAIL_ZOOM;
+      view.orbit.visible = zoom >= DETAIL_ZOOM;
       if (view.label) {
         view.label.visible = view.kind === 'reach' && zoom >= LABEL_ZOOM;
         view.label.scale.set(1 / Math.max(zoom, 0.8));

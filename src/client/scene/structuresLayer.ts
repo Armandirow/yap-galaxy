@@ -24,12 +24,14 @@ interface Creature {
   eyes: number;
   bright: number;
   age: number;
+  /** Drawn as a still picture that need not be repeated. */
+  still: boolean;
 }
 
 const WAKE_MS = 1400;
 const TRAVEL_MS = 900;
 const KIND_COLORS: Record<BuildingKind, number> = { pulsar: 0x9be8ff, booster: 0xff4fd8, prism: 0xffb443, spindle: 0x7b5cff };
-const LABEL_ZOOM = 0.45;
+const LABEL_ZOOM = 0.5;
 const ease = (t: number) => 1 - (1 - t) ** 3;
 
 /** The living shape inside each structure, and the light it sends to the star it is opening. */
@@ -60,6 +62,7 @@ export class StructuresLayer {
       }
       creature.target = s.target === null || !hasGenerator(s) ? null : starAt(world.seed, s.target);
       creature.slots = Array.from({ length: slotsOf(s.stars.length) }, (_, i) => s.buildings[i]?.kind ?? null);
+      creature.still = false;
       const label = `+${formatNumber(structureRate(world, s), 1)}/s`;
       if (creature.label.text !== label) creature.label.text = label;
     }
@@ -78,7 +81,12 @@ export class StructuresLayer {
       c.root.visible = seen;
       c.label.visible = seen && zoom >= LABEL_ZOOM;
       c.label.scale.set(1 / Math.max(zoom, 0.8));
-      if (seen) this.#draw(c, calm ? 0 : time, c.age / WAKE_MS, calm);
+      // Far out, hundreds are in view and too small to animate: one drawing each is enough.
+      const rest = (calm || zoom < LABEL_ZOOM) && c.age === WAKE_MS;
+      if (seen && !(rest && c.still)) {
+        this.#draw(c, rest ? 0 : time, c.age / WAKE_MS, calm);
+        c.still = rest;
+      }
 
       // Light leaves for the target as each pulse lands on the server.
       const t = (now % PULSE_MS) / TRAVEL_MS;
@@ -118,6 +126,7 @@ export class StructuresLayer {
       eyes: points.length >= 6 ? 3 : 1 + (s.id % 2),
       bright: Math.min(1.6, 0.8 + points.length / 30),
       age: animate ? 0 : WAKE_MS,
+      still: false,
     };
   }
 

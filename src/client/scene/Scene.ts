@@ -10,6 +10,7 @@ import type { Action, GameEvent, PlayerId, StarId, World } from '../../shared/ty
 import { ERROR_TEXT } from '../lib/messages.ts';
 import { PLAYER_COLORS, shapePoints } from '../lib/players.ts';
 import { edgeArrow, frame, pan, toScreen, toWorld, visibleRect, zoomAt, type Camera, type Point } from './camera.ts';
+import { neighbour, type Arrow } from './keyboard.ts';
 import { idle, step, type Gesture, type GestureOut, type PointerIn } from './gesture.ts';
 import { LinksLayer } from './linksLayer.ts';
 import { Particles } from './particles.ts';
@@ -66,6 +67,10 @@ export class Scene {
   #arrows = new Graphics();
   #pings: { star: StarId; color: number; age: number; ring: Graphics }[] = [];
   #pinging = false;
+  /** The star the keyboard is on. */
+  #focus: StarId | null = null;
+  #focusRing = new Graphics();
+  #holding: ReturnType<typeof setTimeout> | null = null;
   #gesture: Gesture = idle;
   #pointers = new Map<number, Point>();
   #drawing: { from: StarId; at: Point } | null = null;
@@ -112,7 +117,7 @@ export class Scene {
     this.#presence = new PresenceLayer(glow);
     this.#particles = new Particles(glow, opts.lowPower ? 200 : 600);
     this.#paintNebula();
-    this.#world.addChild(this.#structures.container, this.#links.container, this.#structures.labels, this.#ghost, this.#stars.container, this.#presence.container);
+    this.#world.addChild(this.#structures.container, this.#links.container, this.#structures.labels, this.#ghost, this.#stars.container, this.#presence.container, this.#focusRing);
     app.stage.addChild(this.#nebula, this.#world, this.#particles.container, this.#overlay, this.#arrows);
     host.appendChild(app.canvas);
 
@@ -122,6 +127,10 @@ export class Scene {
     this.#handle.hidden = true;
     this.#hint = document.createElement('div');
     this.#hint.className = 'sky-hint';
+    this.#hint.setAttribute('role', 'status');
+    app.canvas.tabIndex = 0;
+    app.canvas.setAttribute('aria-label',
+      'The sky. Arrow keys move between stars, Space clicks, Enter links, Escape cancels, C centres.');
     this.#hint.hidden = true;
     host.append(this.#handle, this.#hint);
 
@@ -145,6 +154,7 @@ export class Scene {
       for (const ping of this.#pings.splice(0)) ping.ring.destroy();
       this.#cancelLink();
       this.#handleFor = null;
+      this.#focus = null;
       this.centre();
     }
     this.#linked = linkedStars(world);
@@ -167,6 +177,84 @@ export class Scene {
   /** The next star tapped is pointed out to the team instead of clicked. */
   setPinging(on: boolean): void {
     this.#pinging = on;
+  }
+
+  /** Heights of the stars in structures on screen, for the music. */
+  visibleStructureHeights(): number[] {
+    const world = this.#data;
+    if (!world) return [];
+    const rect = visibleRect(this.#camera, 0);
+    return Object.values(world.structures)
+      .flatMap((s) => structurePoints(world, s))
+      .filter((p) => p.x >= rect.x0 && p.x <= rect.x1 && p.y >= rect.y0 && p.y <= rect.y1)
+      .map((p) => p.y);
+  }
+
+  /** Keys reach the sky unless a control has them. */
+  #key(e: KeyboardEvent): void {
+    const target = e.target as HTMLElement;
+    if (!this.#data || (target !== document.body && target !== this.#app.canvas)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'c' || e.key === 'C') {
+      this.#focus = null;
+      this.centre();
+    } else if (e.key.startsWith('Arrow')) {
+      e.preventDefault();
+      this.#moveFocus(e.key as Arrow);
+    } else if (e.key === ' ') {
+      e.preventDefault();
+      if (e.repeat || this.#focus === null) return;
+      this.#release();
+      this.#tap(this.#focus);
+      const again = () => {
+        if (this.#focus !== null && this.#linkFrom === null) this.#click(this.#focus);
+        this.#holding = setTimeout(again, 200);
+      };
+      this.#holding = setTimeout(again, 250);
+    } else if (e.key === 'Enter' && this.#focus !== null) {
+      e.preventDefault();
+      if (this.#linkFrom !== null) this.#tap(this.#focus);
+      else if (this.#data.stars[this.#focus]?.u === 1) {
+        this.#linkFrom = this.#focus;
+        this.#starsSeen = '';
+        this.#say('Move to a second star and press Enter', toScreen(this.#camera, this.#starPos(this.#focus)!));
+      } else {
+        this.#say(ERROR_TEXT.locked, toScreen(this.#camera, this.#starPos(this.#focus)!));
+      }
+    }
+  }
+
+  #release(): void {
+    if (this.#holding !== null) clearTimeout(this.#holding);
+    this.#holding = null;
+  }
+
+  #moveFocus(arrow: Arrow): void {
+    const world = this.#data!;
+    const centre = { x: this.#camera.x, y: this.#camera.y };
+    const from = this.#focus === null ? centre : this.#starPos(this.#focus)!;
+    const around = starsIn(world.seed, from.x - 400, from.y - 400, from.x + 400, from.y + 400);
+    // The first press lands on the star in the middle of the view.
+    const next = this.#focus === null
+      ? [...around].sort((a, b) => dist(a, centre) - dist(b, centre))[0]
+      : neighbour(from, around, arrow);
+    if (!next) return;
+    this.#focus = next.id;
+    const at = toScreen(this.#camera, next);
+    const { view } = this.#camera;
+    if (at.x < 60 || at.y < 60 || at.x > view.w - 60 || at.y > view.h - 60) {
+      this.#camera = { ...this.#camera, x: next.x, y: next.y };
+    }
+    if (this.#linkFrom !== null && this.#proposal === null) {
+      this.#drawing = { from: this.#linkFrom, at: toScreen(this.#camera, next) };
+    }
+  }
+
+  #drawFocus(): void {
+    this.#focusRing.clear();
+    const at = this.#focus === null ? null : this.#starPos(this.#focus);
+    if (!at) return;
+    this.#focusRing.circle(at.x, at.y, 24).stroke({ width: 2 / this.#camera.zoom, color: 0xf4f1ff });
   }
 
   /** Rings a star in a weaver's colour for a few seconds. */
@@ -332,6 +420,7 @@ export class Scene {
   destroy(): void {
     if (this.#stretching) this.#opts.onStretch?.(null);
     this.#abort.abort();
+    this.#release();
     this.#resize.disconnect();
     this.#handle.remove();
     this.#hint.remove();
@@ -393,6 +482,7 @@ export class Scene {
     canvas.addEventListener('pointerdown', (e) => {
       if (!this.#data || (e.pointerType === 'mouse' && e.button !== 0)) return;
       canvas.setPointerCapture(e.pointerId);
+      this.#focus = null;
       const p = point(e);
       this.#pointers.set(e.pointerId, p);
       feed('down', e.pointerId, p);
@@ -432,6 +522,7 @@ export class Scene {
         feed('cancel', id, p);
       }
       this.#cancelLink();
+      this.#release();
     };
     addEventListener('blur', interrupt, { signal });
     document.addEventListener('visibilitychange', () => {
@@ -443,7 +534,8 @@ export class Scene {
         this.#app.ticker.start();
       }
     }, { signal });
-    addEventListener('keydown', (e) => e.key === 'Escape' && this.#cancelLink(), { signal });
+    addEventListener('keydown', (e) => (e.key === 'Escape' ? this.#cancelLink() : this.#key(e)), { signal });
+    addEventListener('keyup', (e) => e.key === ' ' && this.#release(), { signal });
 
     this.#handle.addEventListener('click', () => {
       if (this.#linkFrom !== null && this.#proposal !== null) {
@@ -775,6 +867,7 @@ export class Scene {
     this.#particles.update(dt);
     this.#updatePings(dt);
     this.#drawArrows();
+    this.#drawFocus();
     this.#drawOwnGhost();
     this.#placeHandle();
     if (this.#time > this.#hintUntil) this.#hint.hidden = true;
