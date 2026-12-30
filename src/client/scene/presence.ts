@@ -1,5 +1,6 @@
 import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
-import type { PlayerId, Star } from '../../shared/types.ts';
+import type { PlayerId, StarId } from '../../shared/types.ts';
+import type { Point } from './camera.ts';
 import { PLAYER_COLORS, PLAYER_DASHES, shapePoints } from '../lib/players.ts';
 import { dashedLine } from './linksLayer.ts';
 
@@ -28,7 +29,7 @@ export class PresenceLayer {
     this.#glow = glow;
   }
 
-  receive(m: { playerId: PlayerId; x: number; y: number; drag: number | null }, color: number): void {
+  receive(m: { playerId: PlayerId; x: number; y: number; drag: StarId | null }, color: number): void {
     let remote = this.#remotes.get(m.playerId);
     if (remote && remote.color !== color) {
       this.#remove(m.playerId);
@@ -51,7 +52,7 @@ export class PresenceLayer {
     Object.assign(remote, { tx: m.x, ty: m.y, drag: m.drag, silentFor: 0 });
   }
 
-  update(dt: number, zoom: number, stars: Star[]): void {
+  update(dt: number, zoom: number, starPos: (id: StarId) => Point | null): void {
     for (const [id, r] of this.#remotes) {
       r.silentFor += dt;
       if (r.silentFor > FADE_AFTER_MS) {
@@ -65,7 +66,7 @@ export class PresenceLayer {
       r.marker.scale.set(1 / zoom);
       r.root.alpha = Math.min(1, (FADE_AFTER_MS - r.silentFor) / 600);
       r.line.clear();
-      const from = r.drag === null ? undefined : stars[r.drag];
+      const from = r.drag === null ? null : starPos(r.drag);
       if (from) {
         dashedLine(r.line, from, r, PLAYER_DASHES[r.color]!, 1, {
           width: 2 / zoom, color: PLAYER_COLORS[r.color]!, alpha: 0.7,

@@ -30,7 +30,7 @@ export function mergeChanges(into: Changes, from: Changes): void {
 
 export function createWorld(seed: number, now: number, teamName: string): World {
   const stars: World['stars'] = {};
-  for (const id of startStars(0)) stars[id] = { p: clicksNeeded(starAt(seed, id)!) * MICRO, u: 1 };
+  for (const id of startStars(0)) stars[id] = { p: clicksNeeded(starAt(seed, id)!), f: 0, u: 1 };
   return {
     schemaVersion: 2, seed, teamName, starlight: 0, simAt: now, nextId: 1,
     stars, links: {}, structures: {}, players: {}, connected: [], away: null,
@@ -87,13 +87,18 @@ function retarget(world: World, changes: Changes, cache = new Map<number, StarId
   }
 }
 
-function addClicks(world: World, id: StarId, micro: number, changes: Changes): boolean {
-  const needed = clicksNeeded(starAt(world.seed, id)!) * MICRO;
-  const p = Math.min(needed, (world.stars[id]?.p ?? 0) + micro);
-  const u = p >= needed ? 1 : 0;
-  world.stars[id] = { p, u };
+/** Adds whole clicks and millionths to a locked star; true when that opens it. */
+function addClicks(world: World, id: StarId, clicks: number, micro: number, changes: Changes): boolean {
+  const needed = clicksNeeded(starAt(world.seed, id)!);
+  const star = world.stars[id];
+  const parts = (star?.f ?? 0) + micro;
+  const p = (star?.p ?? 0) + clicks + Math.floor(parts / MICRO);
   changes.stars.add(id);
-  if (!u) return false;
+  if (p < needed) {
+    world.stars[id] = { p, f: parts % MICRO, u: 0 };
+    return false;
+  }
+  world.stars[id] = { p: needed, f: 0, u: 1 };
   world.runUnlocked++;
   changes.meta = true;
   return true;
@@ -113,12 +118,16 @@ function charge(world: World, ms: number, scale: number, events: GameEvent[], ch
     let step = left;
     for (const [id, full] of rates) {
       const rate = Math.floor(full * scale);
-      const rest = clicksNeeded(starAt(world.seed, id)!) * MICRO - (world.stars[id]?.p ?? 0);
+      // Only exact when the star is close, which is the only time it limits the step.
+      const star = world.stars[id];
+      const rest = (clicksNeeded(starAt(world.seed, id)!) - (star?.p ?? 0)) * MICRO - (star?.f ?? 0);
       step = Math.min(step, Math.ceil(rest / rate));
     }
     let any = false;
     for (const [id, full] of rates) {
-      if (!addClicks(world, id, Math.floor(full * scale) * step, changes)) continue;
+      const rate = Math.floor(full * scale);
+      // Split so that rate times a step of hours never leaves the exact integers.
+      if (!addClicks(world, id, rate * Math.floor(step / MICRO), rate * (step % MICRO), changes)) continue;
       any = true;
       unlocked++;
       events.push({ t: 'unlocked', star: id, by: null });
@@ -180,7 +189,7 @@ function act(world: World, action: Action, ctx: ActionContext, step: Step): Erro
       const near = starsIn(world.seed, star.x - reach, star.y - reach, star.x + reach, star.y + reach);
       if (!near.some((s) => isUnlocked(world, s.id) && dist(s, star) <= reach)) return 'too_far';
       events.push({ t: 'clicked', star: star.id, by });
-      if (addClicks(world, star.id, clickPower(world) * MICRO, changes)) {
+      if (addClicks(world, star.id, clickPower(world), 0, changes)) {
         events.push({ t: 'unlocked', star: star.id, by });
         retarget(world, changes);
       }

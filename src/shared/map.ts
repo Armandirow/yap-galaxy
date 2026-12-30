@@ -1,4 +1,4 @@
-import { CELL, GRID, JITTER, UNLOCK_BASE, UNLOCK_SCALE } from './balance.ts';
+import { CELL, GRID, JITTER, UNLOCK_BAND, UNLOCK_CAP, UNLOCK_GROWTH, UNLOCK_TABLE } from './balance.ts';
 import { rng } from './rng.ts';
 import type { Magnitude, Star, StarId } from './types.ts';
 
@@ -56,7 +56,10 @@ export function starsIn(seed: number, x0: number, y0: number, x1: number, y1: nu
 export const distFromCentre = (star: Star): number => Math.sqrt(star.x * star.x + star.y * star.y);
 
 export function clicksNeeded(star: Star): number {
-  return Math.round(UNLOCK_BASE * (1 + distFromCentre(star) / UNLOCK_SCALE) ** 2);
+  const band = Math.floor(distFromCentre(star) / UNLOCK_BAND);
+  const last = UNLOCK_TABLE.length - 1;
+  if (band <= last) return UNLOCK_TABLE[band]!;
+  return Math.min(UNLOCK_CAP, UNLOCK_TABLE[last]! * UNLOCK_GROWTH ** (band - last));
 }
 
 const START: [number, number][] = [[0, 0], [1, 0], [0, 1]];

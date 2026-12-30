@@ -18,6 +18,7 @@
 - The server runs `.ts` with Node type stripping: relative imports end in `.ts`; no enums, namespaces or parameter properties.
 - `src/shared` is pure: no I/O, no `Date.now()`, no `Math.random()`. Time and seed are arguments.
 - Star positions and click progress use integer arithmetic only.
+- Owner amendment (stage 1): unlock clicks are a stepped exponential by distance band (3, 10, 50, then ×4, capped at 1e12). Progress is whole clicks `p` plus millionths `f`, because 1e12 clicks in millionths would not stay an exact integer.
 - The server is the only writer of state. Clients send intentions, never amounts.
 - Plain numbers; all number display through `src/shared/format.ts`. Costs stay polynomial or bounded.
 - Ports: server 8788, Vite dev 5174. Max 6 connected players. Inbound messages ≤ 4 KB, zod-validated.
@@ -57,7 +58,7 @@ export type Magnitude = 1 | 2 | 4;
 export type BuildingKind = 'pulsar' | 'prism' | 'spindle';
 export type UpgradeId = 'click' | 'auto' | 'yield' | 'reach' | 'start';
 export interface Star { id: StarId; x: number; y: number; mag: Magnitude }   // generated, never stored
-export interface StarState { p: number; u: 0 | 1 }   // p: micro-clicks (1 click = 1_000_000)
+export interface StarState { p: number; f: number; u: 0 | 1 } // whole clicks, millionths of the next
 export interface Link { id: number; a: StarId; b: StarId; by: PlayerId; paid: number }  // a < b
 export interface Building { kind: BuildingKind; level: 1 | 2 | 3; spent: number }
 export interface Structure { id: number; stars: StarId[]; links: number[]; weavers: number;
@@ -100,13 +101,13 @@ export type GameEvent =
 
 **Files:** Create `src/shared/{map,links}.ts`, `test/shared/{map,links}.test.ts`; modify `types.ts`, `balance.ts` (add, keep old exports until Task 3; in `types.ts` add only the new names here and replace `Action`, `ErrorCode`, `GameEvent` and `RoomState` in Task 3).
 **Produces:**
-- `balance.ts`: `CELL=120`, `JITTER=20`, `GRID=4096`, `LINK_MAX=260`, `CLEARANCE=14`, `REACH=260`, `UNLOCK_BASE=3`, `UNLOCK_SCALE=300`, `HARVEST_RING=600`, `LINK_DIVISOR=8`, `OFFLINE={rate:0.5,capMs:28_800_000}`, `MICRO=1_000_000`
+- `balance.ts`: `CELL=120`, `JITTER=20`, `GRID=4096`, `LINK_MAX=260`, `CLEARANCE=14`, `REACH=260`, `UNLOCK_BAND=360`, `UNLOCK_TABLE=[3,10,50]`, `UNLOCK_GROWTH=4`, `UNLOCK_CAP=1e12`, `HARVEST_RING=600`, `LINK_DIVISOR=8`, `OFFLINE={rate:0.5,capMs:28_800_000}`, `MICRO=1_000_000`
 - `map.ts`: `starId(i, j)`, `cellOf(id): {i,j}`, `starAt(seed, id): Star | null` (null outside the grid), `starsIn(seed, x0, y0, x1, y1): Star[]`, `distFromCentre(star): number`, `clicksNeeded(star): number`, `startStars(startLevel: number): StarId[]` ((0,0), (1,0), (0,1), then `4 × level` more in ring order)
 - `links.ts`: `linkProblem(world, a, b): ErrorCode | null` (all but funds), `linkedStars(world): Set<StarId>`, `linkLength(world, a, b)`, `maxLength(world, a, b): number`, `linkCost(world, a, b): number`, `inPolygon(p, poly): boolean` (boundary is outside), `signedArea(poly): number`
 
 Check order: `no_star`, `same_star`, `locked`, `exists`, `too_long`, `blocked` (query `starsIn` the segment's bounding box), `crosses`, `inside` (midpoint inside any structure polygon; points on the boundary do not count). `maxLength` = `LINK_MAX + 20 × upgrades.reach + 60 × best Spindle level` of any structure containing `a` or `b`. `linkCost` = 0 when there are no links, else `ceil(len/10 × (1 + linkedStars.size / LINK_DIVISOR)²)`.
 
-- [ ] Failing tests: `starAt` is deterministic, within `JITTER` of its cell, integer; neighbours (including diagonals) are ≤ 260 and ≥ 80 apart over 20×20 cells and 5 seeds; magnitude shares near 70/22/8 over 10 000 cells; `clicksNeeded` is 3 at the centre star's distance 0 and `round(3×(1+d/300)²)` elsewhere; `startStars(0)` has 3, `startStars(2)` has 11 distinct; one test per `ErrorCode` above; first link costs 0, the second is `ceil(len/10 × (1+2/8)²)`; Spindle extends range.
+- [ ] Failing tests: `starAt` is deterministic, within `JITTER` of its cell, integer; neighbours (including diagonals) are ≤ 260 and ≥ 80 apart over 20×20 cells and 5 seeds; magnitude shares near 70/22/8 over 10 000 cells; `clicksNeeded` follows the band table (3, 10, 50, 200, …) and caps at 1e12; `startStars(0)` has 3, `startStars(2)` has 11 distinct; one test per `ErrorCode` above; first link costs 0, the second is `ceil(len/10 × (1+2/8)²)`; Spindle extends range.
 - [ ] Implement, `pnpm test`, commit `feat: endless sky and link rules`.
 
 ### Task 2: Structures
@@ -125,11 +126,11 @@ Algorithm, for each direction of the new link: start on edge u→v; at `v` take 
 
 **Files:** Rewrite `src/shared/{sim,economy}.ts`, `test/shared/{sim,fixture}.ts`; delete `sky.ts`, `constellations.ts` and their tests.
 **Produces:**
-- `economy.ts`: `clickPower(world)`, `harvestValue(world, star: Star)`, `structureRate(world, s): number` (Starlight/s), `production(world)`, `chargeRate(world, s): number` (integer micro-clicks per ms: `floor(N × 25 × (4 + upgrades.auto) × (2 + sum of pulsar levels) / 2)`), `chargeReach(s)`, `displayStarlight(world, atMs)`
+- `economy.ts`: `clickPower(world)`, `harvestValue(world, star: Star)`, `structureRate(world, s): number` (Starlight/s), `production(world)`, `chargeRate(world, s): number` (integer millionths of a click per ms: `N × 50 × 2^upgrades.auto × (2 + sum of pulsar levels)`); `clickPower = 2^upgrades.click`, `chargeReach(s)`, `displayStarlight(world, atMs)`
 - `sim.ts`: `createWorld(seed, now, teamName): World`; `advance(world, now): {events; changes}`; `apply(world, action, {playerId, now}): {ok: true; events; changes} | {ok: false; error: ErrorCode}`; `join(world, {id,name}, now): {events; changes; away: {amount: number; unlocked: number; ms: number} | null}`; `leave(world, id, now): {events; changes}`. **All mutate `world` in place** and record what they touched; `apply` checks everything before mutating and leaves the world untouched on failure (apart from `advance`).
 
 Rules:
-- `click`: star locked and no unlocked star within `REACH + 20×reach` → `too_far`; locked → add `clickPower × MICRO` to `p`, unlock at `clicksNeeded × MICRO` (`u=1`, `runUnlocked++`); unlocked and linked → earn `harvestValue`; else `unlinked`.
+- `click`: star locked and no unlocked star within `REACH + 20×reach` → `too_far`; locked → add `clickPower` to `p`, unlock at `clicksNeeded` (`u=1`, `runUnlocked++`); unlocked and linked → earn `harvestValue`; else `unlinked`.
 - `link`: check `linkProblem`, then funds; push link; add `newFaces` as structures with `weavers` = distinct `by`; set each new structure's `target`; update `best.largest`.
 - `unravel`: as v1 ownership; delete structures listing the link, refunding their buildings' `spent` in full.
 - Target: the locked star with smallest distance to the structure's centroid (mean of star positions, rounded) among locked stars within `chargeReach` of any perimeter star; ties by id; null if none.
@@ -137,7 +138,7 @@ Rules:
 - Any action adds the player to `runPlayers`. `best` = the current run whenever `runUnlocked >= best.unlocked`.
 - `build`, `improve`, `demolish`, `prestige`, `buy` return `not_ready` until stage 2. `name`: trim, 1-24.
 
-- [ ] Failing tests: three clicks unlock a ring-0 neighbour; two players fill the same star; `too_far`; `unlinked`; linked click earns `mag × (1+floor(d/600))`; free first link, `poor` leaves world unchanged (deep equal); triangle creates a structure producing `0.1×3^1.5`, ×1.5 with two weavers; auto-charge unlocks the nearest star and never adds a link; unravel refunds half and dissolves; `one advance of 3600 s equals 36 000 advances of 100 ms` (identical `stars`, Starlight within 1e-6 relative); offline halves and caps at 8 h; earlier `now` changes nothing; `changes` lists exactly the touched entries; 200 structures, 8 h advance under 2 s.
+- [ ] Failing tests: `clicksNeeded` clicks unlock a neighbour; two players fill the same star; `too_far`; `unlinked`; linked click earns `mag × (1+floor(d/600))`; free first link, `poor` leaves world unchanged (deep equal); triangle creates a structure producing `0.1×3^1.5`, ×1.5 with two weavers; auto-charge unlocks the nearest star and never adds a link; unravel refunds half and dissolves; `one advance of 3600 s equals 36 000 advances of 100 ms` (identical `stars`, Starlight within 1e-6 relative); offline halves and caps at 8 h; earlier `now` changes nothing; `changes` lists exactly the touched entries; 200 structures, 8 h advance under 2 s.
 - [ ] Implement, `pnpm test` (shared). `pnpm check` will fail in server and client until Tasks 4-6; that is expected. Commit `feat: click-to-unlock simulation`.
 
 ### Task 4: Deltas and server
@@ -203,7 +204,7 @@ Save dirty rooms every 5 s, on last leave (then unload) and on SIGTERM/SIGINT; `
 **Produces:** `runBot({seed, players: 2, clicksPerSec: 5, untilMs, prestige?: boolean}): {firstStructureMs; autoFiveMs; unlocked450Ms}` — buys the best link it can afford (one that closes the largest face per cost, else one that grows the linked set toward the centre), clicks the cheapest reachable locked star with half its clicks and the richest linked star with the rest.
 
 - [ ] Test on seeds 1-3: `firstStructureMs <= 120_000`; `15 min <= autoFiveMs <= 45 min`. Also print `unlocked450Ms` (asserted in Task 10).
-- [ ] Tune if needed, in this order: `LINK_DIVISOR`, `UNLOCK_SCALE`, charge factor `N/10`. Write final values into the spec. Commit `test: pacing`.
+- [ ] Tune if needed, in this order: `LINK_DIVISOR`, `UNLOCK_BAND`, `UNLOCK_GROWTH`, charge factor `N/10`. Write final values into the spec. Commit `test: pacing`.
 - [ ] **STOP: the owner tries it.** `pnpm build && pnpm start`, give the LAN URL (it must stay running: say how to restart it). Ask: is clicking to unlock enjoyable or tiring; do structures feel like they work for you; are link costs right; can you find your way on the big sky? End your turn and wait. Apply the answers before stage 2.
 
 ## Stage 2: build, reset, compare
@@ -224,7 +225,7 @@ Effects: production × `(1 + 0.5 × sum of prism levels)`; charge rate via `char
 `prestige`: `not_ready` if gain < 1; else `stellar += gain`, `prestiges++`, new `seed` = `hash(seed, prestiges)`, clear links, structures, stars (then unlock `startStars(upgrades.start)`), `starlight=0`, `runUnlocked=0`, `runPlayers=[]`; `best` already holds the record. The room sends `world` to everyone, not a delta.
 
 - [ ] Failing tests: gain at 49, 50, 200, 450 is 0, 1, 2, 3; one player's prestige resets for all, others receive `world` and their stale click is rejected (Focus 1); each upgrade's effect and cost; `best` survives a smaller second run.
-- [ ] Pacing: bot reaches 450 unlocked between 90 and 180 min (seeds 1-3); tune `UNLOCK_SCALE` only, keep Task 8 assertions green.
+- [ ] Pacing: bot reaches 450 unlocked between 90 and 180 min (seeds 1-3); tune `UNLOCK_BAND` and `UNLOCK_GROWTH` only, keep Task 8 assertions green.
 - [ ] UI: button showing the gain, confirm dialog naming what is lost and kept, collapse-and-rebirth animation (crossfade with reduced motion), upgrade list with stellar balance. Commit `feat: stellar prestige`.
 
 ### Task 11: Scoreboard

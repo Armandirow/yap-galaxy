@@ -29,8 +29,8 @@ describe('link rules', () => {
     expect(linkProblem(w, -1, id(0, 0))).toBe('no_star');
     expect(linkProblem(w, id(0, 0), id(0, 0))).toBe('same_star');
     expect(linkProblem(w, id(0, 0), id(1, 0))).toBe('locked');
-    w.stars[id(0, 0)] = { p: 0, u: 1 };
-    w.stars[id(1, 0)] = { p: 5, u: 0 };
+    w.stars[id(0, 0)] = { p: 0, f: 0, u: 1 };
+    w.stars[id(1, 0)] = { p: 5, f: 0, u: 0 };
     expect(linkProblem(w, id(0, 0), id(1, 0))).toBe('locked');
   });
 

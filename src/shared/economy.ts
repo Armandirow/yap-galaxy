@@ -8,7 +8,7 @@ const levels = (s: Structure, kind: BuildingKind): number[] =>
   s.buildings.filter((b) => b.kind === kind).map((b) => b.level);
 const sum = (values: number[]): number => values.reduce((a, b) => a + b, 0);
 
-export const clickPower = (world: World): number => 1 + world.upgrades.click;
+export const clickPower = (world: World): number => 2 ** world.upgrades.click;
 
 export function harvestValue(world: World, star: Star): number {
   return star.mag * (1 + Math.floor(distFromCentre(star) / HARVEST_RING)) * clickPower(world);
@@ -26,7 +26,7 @@ export function production(world: World): number {
 
 /** Micro-clicks per millisecond at the full (someone connected) rate. */
 export function chargeRate(world: World, s: Structure): number {
-  return Math.floor((s.stars.length * 25 * (4 + world.upgrades.auto) * (2 + sum(levels(s, 'pulsar')))) / 2);
+  return s.stars.length * 50 * 2 ** world.upgrades.auto * (2 + sum(levels(s, 'pulsar')));
 }
 
 export function chargeReach(s: Structure): number {

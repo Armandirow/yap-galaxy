@@ -4,7 +4,8 @@ export type Magnitude = 1 | 2 | 4;
 export type BuildingKind = 'pulsar' | 'prism' | 'spindle';
 export type UpgradeId = 'click' | 'auto' | 'yield' | 'reach' | 'start';
 export interface Star { id: StarId; x: number; y: number; mag: Magnitude } // generated, never stored
-export interface StarState { p: number; u: 0 | 1 } // p: micro-clicks (1 click = 1_000_000)
+/** p: whole clicks received; f: millionths of the next one. */
+export interface StarState { p: number; f: number; u: 0 | 1 }
 export interface Link { id: number; a: StarId; b: StarId; by: PlayerId; paid: number } // a < b
 export interface Building { kind: BuildingKind; level: 1 | 2 | 3; spent: number }
 export interface Structure {

@@ -5,10 +5,10 @@ const ROOT = 220;
 const PENTATONIC = [0, 2, 4, 7, 9];
 
 describe('noteFor', () => {
-  const ys = Array.from({ length: 1001 }, (_, y) => y);
+  const ys = Array.from({ length: 1200 }, (_, y) => y);
 
   it('never goes up in pitch further down the sky', () => {
-    for (let y = 1; y <= 1000; y++) expect(noteFor(y)).toBeLessThanOrEqual(noteFor(y - 1));
+    for (let y = 1; y < 1200; y++) expect(noteFor(y)).toBeLessThanOrEqual(noteFor(y - 1));
   });
 
   it('only plays pentatonic notes over three octaves', () => {
@@ -20,7 +20,12 @@ describe('noteFor', () => {
     for (const s of semitones) expect(PENTATONIC).toContain(s % 12);
     expect(semitones.size).toBe(15);
     expect(Math.max(...semitones)).toBeLessThan(36);
-    expect(noteFor(-50)).toBe(noteFor(0));
-    expect(noteFor(2000)).toBe(noteFor(1000));
+  });
+
+  it('starts over every 1200 units, above and below the centre', () => {
+    for (const y of [0, 17, 599, 1199]) {
+      expect(noteFor(y + 1200)).toBe(noteFor(y));
+      expect(noteFor(y - 3600)).toBe(noteFor(y));
+    }
   });
 });

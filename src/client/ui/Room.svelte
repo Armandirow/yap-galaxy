@@ -30,19 +30,23 @@
         waiting.push(...msg.events);
       } else if (msg.t === 'presence') {
         scene?.presence(msg);
-      } else if (msg.t === 'welcome' || msg.t === 'snapshot') {
-        scene?.setState(msg.state, game.me!);
+      } else if (msg.t === 'welcome' || msg.t === 'world' || msg.t === 'delta') {
+        scene?.setWorld(game.world!, game.me!);
         const events = waiting;
         waiting = [];
-        if (msg.t === 'snapshot') for (const e of events) show(e);
+        if (msg.t !== 'welcome') for (const e of events) show(e);
       }
     });
 
+    function sound(e: GameEvent, mine: boolean) {
+      if (game.world) play(e, { mine, world: game.world, panAt: (star) => scene?.panAt(star) ?? 0 });
+    }
+
     function show(e: GameEvent) {
       scene?.event(e);
-      const mine = !('by' in e) || e.by === game.me;
-      // Your own harvest was already heard the moment you tapped.
-      if (!(e.t === 'harvested' && mine)) play(e, { mine, state: game.state! });
+      const mine = 'by' in e && e.by === game.me;
+      // Your own clicks were already heard the moment you made them.
+      if (!((e.t === 'clicked' || e.t === 'earned') && mine)) sound(e, mine);
     }
 
     const stopWatching = onSettings(() => scene?.setReducedMotion(isReducedMotion()));
@@ -51,11 +55,11 @@
       reducedMotion: isReducedMotion(),
       lowPower,
       onAction: (action) => {
-        net?.act(action);
-        if (action.t === 'harvest' && game.state && game.me) {
-          const e: GameEvent = { t: 'harvested', star: action.star, by: game.me, amount: 0 };
-          play(e, { mine: true, state: game.state });
-        }
+        if (game.world) net?.act(action, game.world.prestiges);
+      },
+      onClick: (star, earns) => {
+        if (!game.me) return;
+        sound(earns ? { t: 'earned', star, by: game.me, amount: 0 } : { t: 'clicked', star, by: game.me }, true);
       },
       onStretch: tension,
       onPresence: (x, y, drag) => net?.presence(x, y, drag),
@@ -63,11 +67,11 @@
     }).then((created) => {
       if (gone) return created.destroy();
       scene = created;
-      if (game.state) created.setState(game.state, game.me!);
+      if (game.world) created.setWorld(game.world, game.me!);
     });
     net = openRoom(code, name);
     if (new URLSearchParams(location.search).has('e2e')) {
-      window.__loom = { screenPos: (id) => scene!.screenPos(id), state: () => (scene ? game.state : null) };
+      window.__loom = { screenPos: (id) => scene!.screenPos(id), world: () => (scene ? game.world : null) };
     }
 
     return () => {
@@ -99,7 +103,7 @@
 </script>
 
 <div class="room">
-  <TopBar onSettings={() => (showSettings = !showSettings)} />
+  <TopBar onSettings={() => (showSettings = !showSettings)} onCentre={() => scene?.centre()} />
   <div class="sky" bind:this={host}></div>
 
   {#if showSettings}
@@ -117,7 +121,7 @@
       </div>
     </div>
   {:else if game.status !== 'open'}
-    <p class="status" role="status">{game.state ? 'Reconnecting…' : 'Finding the sky…'}</p>
+    <p class="status" role="status">{game.version > 0 ? 'Reconnecting…' : 'Finding the sky…'}</p>
   {/if}
 </div>
 

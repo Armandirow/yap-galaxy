@@ -21,7 +21,7 @@ export function world(overrides: Partial<World> = {}): World {
 export const at = (w: World, i: number, j: number): Star => starAt(w.seed, id(i, j))!;
 
 export function unlock(w: World, ...ids: number[]): void {
-  for (const s of ids) w.stars[s] = { p: 0, u: 1 };
+  for (const s of ids) w.stars[s] = { p: 0, f: 0, u: 1 };
 }
 
 /** Adds a link without any rule check, unlocking its ends. */

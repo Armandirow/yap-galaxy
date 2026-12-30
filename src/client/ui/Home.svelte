@@ -43,7 +43,7 @@
 
 <main class="home">
   <h1>Constellation Loom</h1>
-  <p class="lede">Light stars. Weave them together. Wake what sleeps between.</p>
+  <p class="lede">Open stars. Weave them together. Wake what sleeps between.</p>
 
   <form class="panel" onsubmit={join}>
     <label>

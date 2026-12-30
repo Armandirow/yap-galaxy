@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { MICRO } from '../../src/shared/balance.ts';
 import { chargeRate, chargeReach, clickPower, displayStarlight, harvestValue, production } from '../../src/shared/economy.ts';
 import { clicksNeeded, distFromCentre, startStars } from '../../src/shared/map.ts';
 import { linkCost } from '../../src/shared/links.ts';
@@ -45,9 +44,9 @@ describe('clicking', () => {
     w.connected = ['p1'];
     const needed = clicksNeeded(at(w, -1, 0));
     for (let i = 1; i < needed; i++) must(w, click(locked));
-    expect(w.stars[locked]).toEqual({ p: (needed - 1) * MICRO, u: 0 });
+    expect(w.stars[locked]).toEqual({ p: needed - 1, f: 0, u: 0 });
     const last = must(w, click(locked));
-    expect(w.stars[locked]).toEqual({ p: needed * MICRO, u: 1 });
+    expect(w.stars[locked]).toEqual({ p: needed, f: 0, u: 1 });
     expect(w.runUnlocked).toBe(1);
     expect(w.best.unlocked).toBe(1);
     expect(last.events.map((e) => e.t)).toEqual(['clicked', 'unlocked']);
@@ -87,9 +86,9 @@ describe('clicking', () => {
     const result = must(w, click(far));
     expect(w.starlight).toBe(star.mag * 2);
     expect(result.events).toContainEqual({ t: 'earned', star: far, by: 'p1', amount: star.mag * 2 });
-    w.upgrades.click = 2;
-    expect(clickPower(w)).toBe(3);
-    expect(harvestValue(w, star)).toBe(star.mag * 6);
+    w.upgrades.click = 3;
+    expect(clickPower(w)).toBe(8);
+    expect(harvestValue(w, star)).toBe(star.mag * 16);
   });
 });
 
@@ -165,7 +164,7 @@ describe('auto-charge', () => {
     expect(chargeRate(w, structure)).toBe(300);
     expect(chargeReach(structure)).toBe(260);
     const step = advance(w, 1000);
-    expect(w.stars[target]).toEqual({ p: 300_000, u: 0 });
+    expect(w.stars[target]).toEqual({ p: 0, f: 300_000, u: 0 });
     expect([...step.changes.stars]).toEqual([target]);
     const links = Object.keys(w.links).length;
     const done = advance(w, 10 * 60_000);
@@ -174,6 +173,29 @@ describe('auto-charge', () => {
     expect(structure.target).not.toBe(target);
     expect(Object.keys(w.links)).toHaveLength(links);
     expect(w.runUnlocked).toBeGreaterThan(1);
+  });
+
+  it('doubles its rate with each auto upgrade', () => {
+    const w = triangle();
+    const structure = Object.values(w.structures)[0]!;
+    w.upgrades.auto = 3;
+    expect(chargeRate(w, structure)).toBe(2400);
+  });
+
+  it('creeps along a star far too costly to finish, cheaply, without losing a click', () => {
+    const w = world();
+    const far = 3300;
+    const trio = [id(far, 0), id(far + 1, 0), id(far, 1)];
+    addStructure(w, trio);
+    w.connected = [];
+    w.away = { since: 0, earned: 0, unlocked: 0 };
+    const started = performance.now();
+    advance(w, 30 * HOUR);
+    expect(performance.now() - started).toBeLessThan(100);
+    const target = Object.values(w.structures)[0]!.target!;
+    expect(clicksNeeded(at(w, far - 1, 0))).toBe(1e12);
+    // Half of 300 millionths per millisecond for eight hours.
+    expect(w.stars[target]).toEqual({ p: 4320, f: 0, u: 0 });
   });
 
   it('gives the same sky after one hour in one step or in ticks', () => {
@@ -224,7 +246,7 @@ describe('auto-charge', () => {
     const started = performance.now();
     advance(w, 8 * HOUR);
     expect(performance.now() - started).toBeLessThan(2000);
-    expect(w.runUnlocked).toBeGreaterThan(1000);
+    expect(w.runUnlocked).toBeGreaterThan(300);
   });
 
   it('extrapolates the pool from the last step', () => {

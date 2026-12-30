@@ -1,6 +1,8 @@
 import { Container, Graphics, Sprite, type Texture } from 'pixi.js';
-import type { Link, Star } from '../../shared/types.ts';
+import { starAt } from '../../shared/map.ts';
+import type { Link, Star, World } from '../../shared/types.ts';
 import { PLAYER_COLORS, PLAYER_DASHES } from '../lib/players.ts';
+import type { Rect } from './camera.ts';
 
 export interface Segment { x: number; y: number }
 
@@ -38,30 +40,30 @@ export class LinksLayer {
     this.container.addChild(this.#pending);
   }
 
-  set(links: Link[], stars: Star[], colorOf: (playerId: string) => number, animate: boolean): void {
-    const ids = new Set(links.map((l) => l.id));
+  set(world: World, animate: boolean): void {
     for (const [id, view] of this.#views) {
-      if (ids.has(id)) continue;
+      if (world.links[id]) continue;
       view.line.destroy();
       view.pulse.destroy();
       this.#views.delete(id);
     }
-    for (const link of links) {
+    for (const link of Object.values(world.links)) {
       if (this.#views.has(link.id)) continue;
       const line = new Graphics();
-      const color = colorOf(link.by);
+      const color = world.players[link.by]?.color ?? 0;
       const pulse = new Sprite({ texture: this.#glow, anchor: 0.5, blendMode: 'add', width: 26, height: 26 });
       pulse.tint = PLAYER_COLORS[color]!;
       this.container.addChild(line, pulse);
       const view = {
-        link, color, line, pulse, from: stars[link.a]!, to: stars[link.b]!, progress: animate ? 0 : 1,
+        link, color, line, pulse, from: starAt(world.seed, link.a)!, to: starAt(world.seed, link.b)!,
+        progress: animate ? 0 : 1,
       };
       this.#views.set(link.id, view);
       this.#draw(view);
     }
   }
 
-  setPending(pairs: [Star, Star][], color: number): void {
+  setPending(pairs: [Segment, Segment][], color: number): void {
     this.#pending.clear();
     for (const [a, b] of pairs) {
       dashedLine(this.#pending, a, b, [6, 10], 1, { width: 2, color: PLAYER_COLORS[color]!, alpha: 0.5 });
@@ -69,12 +71,20 @@ export class LinksLayer {
   }
 
   clear(): void {
-    this.set([], [], () => 0, false);
+    for (const view of this.#views.values()) {
+      view.line.destroy();
+      view.pulse.destroy();
+    }
+    this.#views.clear();
     this.#pending.clear();
   }
 
-  update(time: number, dt: number, calm: boolean, pulses: boolean): void {
+  update(time: number, dt: number, rect: Rect, calm: boolean, pulses: boolean): void {
     for (const view of this.#views.values()) {
+      const { from, to } = view;
+      const seen = Math.min(from.x, to.x) <= rect.x1 && Math.max(from.x, to.x) >= rect.x0 &&
+        Math.min(from.y, to.y) <= rect.y1 && Math.max(from.y, to.y) >= rect.y0;
+      view.line.visible = seen;
       if (view.progress < 1) {
         view.progress = calm ? 1 : Math.min(1, view.progress + dt / 500);
         this.#draw(view);
@@ -82,9 +92,9 @@ export class LinksLayer {
       // New links send one bright pulse; settled ones carry a slow one.
       const drawing = view.progress < 1;
       const t = drawing ? view.progress : (time / 3500 + view.link.id * 0.37) % 1;
-      view.pulse.visible = !calm && (drawing || pulses);
-      view.pulse.x = view.from.x + (view.to.x - view.from.x) * t;
-      view.pulse.y = view.from.y + (view.to.y - view.from.y) * t;
+      view.pulse.visible = seen && !calm && (drawing || pulses);
+      view.pulse.x = from.x + (to.x - from.x) * t;
+      view.pulse.y = from.y + (to.y - from.y) * t;
       view.pulse.alpha = drawing ? 1 : 0.5 * Math.sin(t * Math.PI);
     }
   }

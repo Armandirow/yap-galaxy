@@ -138,7 +138,7 @@ describe('rooms', () => {
     expect(again.welcome.lastSeq).toBe(7);
     again.c.act({ t: 'click', star: LOCKED }, 0, 7);
     await again.c.barrier();
-    expect((await truth(again.c)).stars[LOCKED]!.p).toBe(1_000_000);
+    expect((await truth(again.c)).stars[LOCKED]!.p).toBe(1);
   });
 
   it('counts only a burst of fifteen clicks at once, silently', async () => {

@@ -33,7 +33,7 @@ v1 non-goals now reversed **[Owner]:** scoreboard and prestige with permanent up
 
 ## Unlocking and earning
 - **[Owner]** A star needs a number of clicks to unlock; the whole team fills the same star.
-- Clicks needed: `round(3 × (1 + d/300)²)`, `d` = distance from the centre. Progress is shown on the star.
+- **[Owner]** Clicks needed grow exponentially ("3, 10, 50, …"). **[Builder]** Stepped by distance band, `band = floor(d / 360)`, `d` = distance from the centre: 3, 10, 50, then ×4 per further band (200, 800, 3 200, …), capped at 10¹². The table and the factor are in `balance.ts`. Progress is shown on the star.
 - **[Builder]** A locked star accepts clicks only if it is within base link range (260 + link upgrade) of an unlocked star.
 - Holding the pointer repeats at 5/s. Server limit 12/s, burst 15, per player. No energy budget.
 - **[Owner]** Clicking a **linked** star earns Starlight: `magnitude × (1 + floor(d/600)) × clickPower`.
@@ -69,8 +69,8 @@ Slots: `min(5, floor(N/3))`. Anyone builds. Three levels; level L costs `base ×
 - Upgrades, shared by the team, level L→L+1 costs L+1 stellar:
 | id | per level | max |
 |---|---|---|
-| click | +1 click power (unlock progress and earnings) | 10 |
-| auto | auto-charge +25% | 10 |
+| click | click power ×2 (unlock progress and earnings), so 2^level **[Builder]** | 10 |
+| auto | auto-charge ×2, so 2^level **[Builder]** | 10 |
 | yield | structure production +25% | 10 |
 | reach | link length +20 | 10 |
 | start | +4 starting stars around the centre (from next reset) | 5 |

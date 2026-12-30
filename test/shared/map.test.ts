@@ -63,13 +63,18 @@ describe('map', () => {
     }
   });
 
-  it('asks more clicks the farther out a star is', () => {
-    const star = (x: number, y: number) => ({ id: 0, x, y, mag: 1 as const });
-    expect(clicksNeeded(star(0, 0))).toBe(3);
-    expect(clicksNeeded(star(300, 0))).toBe(12);
-    expect(clicksNeeded(star(180, 240))).toBe(12);
-    expect(clicksNeeded(star(0, -600))).toBe(27);
+  it('asks steeply more clicks band by band', () => {
+    const star = (x: number, y = 0) => ({ id: 0, x, y, mag: 1 as const });
+    expect([0, 359, 360, 719, 720, 1080, 1440, 1800].map((x) => clicksNeeded(star(x))))
+      .toEqual([3, 3, 10, 10, 50, 200, 800, 3200]);
+    expect(clicksNeeded(star(216, 288))).toBe(10);
     expect(distFromCentre(star(3, 4))).toBe(5);
+  });
+
+  it('caps the clicks so that progress stays exact', () => {
+    const far = { id: 0, x: 400_000, y: 0, mag: 1 as const };
+    expect(clicksNeeded(far)).toBe(1e12);
+    expect(Number.isSafeInteger(clicksNeeded(far))).toBe(true);
   });
 
   it('opens with three stars, and four more per start level', () => {
