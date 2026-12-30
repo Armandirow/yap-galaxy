@@ -30,7 +30,7 @@ describe('generateSky', () => {
   });
 
   it('weights magnitudes roughly 70/22/8', () => {
-    const mags = [];
+    const mags: number[] = [];
     for (let seed = 1; seed <= 200; seed++) mags.push(...generateSky(seed, 0).map((s) => s.mag));
     const share = (m: number) => mags.filter((x) => x === m).length / mags.length;
     expect(share(1)).toBeGreaterThanOrEqual(0.65);
