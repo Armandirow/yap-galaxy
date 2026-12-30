@@ -1,13 +1,74 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { game, openRoom } from '../lib/game.svelte.ts';
+  import type { ServerMsg } from '../../shared/protocol.ts';
+  import type { GameEvent } from '../../shared/types.ts';
+  import { game, onServerMsg, openRoom, starlightNow } from '../lib/game.svelte.ts';
+  import { ERROR_TEXT } from '../lib/messages.ts';
+  import type { Net } from '../lib/net.ts';
+  import { isReducedMotion } from '../lib/settings.svelte.ts';
+  import { Scene } from '../scene/Scene.ts';
   import TopBar from './TopBar.svelte';
 
   let { code, name, onLeave }: { code: string; name: string; onLeave(): void } = $props();
 
+  let host: HTMLDivElement;
+  let scene = $state.raw<Scene | null>(null);
+  let toast = $state('');
+
   onMount(() => {
-    const net = openRoom(code, name);
-    return () => net.close();
+    let net: Net | null = null;
+    let gone = false;
+    // Events arrive before the snapshot that contains what they describe, so hold them until it lands.
+    let waiting: GameEvent[] = [];
+
+    const stopListening = onServerMsg((msg: ServerMsg) => {
+      if (msg.t === 'events') {
+        waiting.push(...msg.events);
+      } else if (msg.t === 'presence') {
+        scene?.presence(msg);
+      } else if (msg.t === 'welcome' || msg.t === 'snapshot') {
+        scene?.setState(msg.state, game.me!);
+        const events = waiting;
+        waiting = [];
+        if (msg.t === 'snapshot') for (const e of events) scene?.event(e);
+      }
+    });
+
+    const lowPower = matchMedia('(pointer: coarse)').matches;
+    void Scene.create(host, {
+      reducedMotion: isReducedMotion(),
+      lowPower,
+      onAction: (action) => void net?.act(action),
+      onPresence: (x, y, drag) => net?.presence(x, y, drag),
+      starlight: starlightNow,
+    }).then((created) => {
+      if (gone) return created.destroy();
+      scene = created;
+      if (game.state) created.setState(game.state, game.me!);
+    });
+    net = openRoom(code, name);
+    if (new URLSearchParams(location.search).has('e2e')) {
+      window.__loom = { screenPos: (id) => scene!.screenPos(id), state: () => (scene ? game.state : null) };
+    }
+
+    return () => {
+      gone = true;
+      stopListening();
+      net?.close();
+      scene?.destroy();
+      delete window.__loom;
+    };
+  });
+
+  $effect(() => {
+    scene?.setPending(game.pending);
+  });
+
+  $effect(() => {
+    if (!game.errorCount || !game.lastError) return;
+    toast = ERROR_TEXT[game.lastError];
+    const timer = setTimeout(() => (toast = ''), 2000);
+    return () => clearTimeout(timer);
   });
 
   const fatalText = {
@@ -19,7 +80,9 @@
 
 <div class="room">
   <TopBar />
-  <div class="sky"></div>
+  <div class="sky" bind:this={host}></div>
+
+  <p class="toast" role="status" aria-live="polite">{toast}</p>
 
   {#if game.fatal}
     <div class="cover">
@@ -36,16 +99,28 @@
 
 <style>
   .room { position: fixed; inset: 0; display: flex; flex-direction: column; }
-  .sky { flex: 1; position: relative; min-height: 0; overflow: hidden; touch-action: none; }
-  .status {
+  .sky {
+    flex: 1;
+    position: relative;
+    min-height: 0;
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .sky :global(canvas) { display: block; position: absolute; inset: 0; }
+  .status, .toast {
     position: absolute;
-    bottom: max(1rem, env(safe-area-inset-bottom));
     left: 50%;
     transform: translateX(-50%);
     margin: 0;
+    white-space: nowrap;
     color: var(--ice);
     pointer-events: none;
   }
+  .status { bottom: max(1rem, env(safe-area-inset-bottom)); }
+  .toast { bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 2rem); color: var(--amber); }
   .cover { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(11, 10, 26, 0.8); }
   .cover .panel { display: flex; flex-direction: column; gap: 0.75rem; padding: 1.25rem; text-align: center; }
 </style>

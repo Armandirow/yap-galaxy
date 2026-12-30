@@ -38,8 +38,16 @@
     <div class="weave">woven {weave.woven} / {weave.needed}</div>
   {/if}
   <button onclick={copyLink}>{copied ? 'Copied' : 'Copy link'}</button>
-  <button aria-pressed={!settings.muted} onclick={() => updateSettings({ muted: !settings.muted })}>
-    {settings.muted ? 'Sound off' : 'Sound on'}
+  <button
+    class="sound"
+    aria-label={settings.muted ? 'Turn sound on' : 'Mute sound'}
+    aria-pressed={!settings.muted}
+    onclick={() => updateSettings({ muted: !settings.muted })}
+  >
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M4 9v6h4l5 4V5L8 9H4Z" />
+      {#if settings.muted}<path d="m16 9 5 6m0-6-5 6" />{:else}<path d="M16 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12" />{/if}
+    </svg>
   </button>
   {#if manualLink}
     <input
@@ -68,4 +76,5 @@
   .amount { font-size: 1.6rem; color: var(--amber); }
   .rate, .weave { font-size: 0.85rem; color: var(--ice); }
   .link { flex-basis: 100%; }
+  .sound { display: grid; place-items: center; min-width: 44px; padding: 0; }
 </style>

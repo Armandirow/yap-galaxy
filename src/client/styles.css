@@ -28,3 +28,15 @@ button.primary { background: #5a3fd6; border-color: var(--ice); }
 button.primary:hover:not(:disabled) { background: #6a4cf0; }
 :focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
 .panel { background: rgba(22, 20, 46, 0.92); border: 1px solid rgba(123, 92, 255, 0.5); border-radius: 16px; }
+.link-handle, .sky-hint { position: absolute; transform: translate(-50%, -50%); }
+.link-handle { min-width: 56px; border-color: var(--ice); background: rgba(22, 20, 46, 0.95); font-size: 0.9rem; }
+.sky-hint {
+  pointer-events: none;
+  white-space: nowrap;
+  padding: 0.25rem 0.6rem;
+  border-radius: 8px;
+  background: rgba(22, 20, 46, 0.95);
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+.link-handle[hidden], .sky-hint[hidden] { display: none; }
