@@ -235,6 +235,10 @@ export class Room {
     mergeChanges(this.#changes, result.changes);
     this.#dirty = true;
     this.#emit(result.events);
+    if (msg.action.t === 'prestige') {
+      this.#changes = newChanges();
+      for (const c of this.#connections) this.#sendWorld(c);
+    }
   }
 
   #bucketsFor(playerId: PlayerId): Buckets {

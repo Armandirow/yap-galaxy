@@ -19,6 +19,7 @@ export const ERROR_TEXT: Record<ErrorCode | 'rate_limited', string> = {
   no_slot: 'No free slot',
   maxed: 'Fully upgraded',
   not_ready: 'Not ready yet',
+  no_stellar: 'Not enough stellar',
   stale: 'The sky was reborn',
   rate_limited: 'Slow down a little',
 };

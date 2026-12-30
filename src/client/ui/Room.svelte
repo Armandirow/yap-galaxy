@@ -3,6 +3,7 @@
   import type { ServerMsg } from '../../shared/protocol.ts';
   import type { Action, GameEvent } from '../../shared/types.ts';
   import { slotsOf } from '../../shared/buildings.ts';
+  import { stellarGain } from '../../shared/prestige.ts';
   import { play } from '../audio/sfx.ts';
   import { tension } from '../audio/synth.ts';
   import { game, onServerMsg, openRoom, serverNow, starlightNow } from '../lib/game.svelte.ts';
@@ -11,6 +12,7 @@
   import { isReducedMotion, onSettings } from '../lib/settings.svelte.ts';
   import { Scene } from '../scene/Scene.ts';
   import Away from './Away.svelte';
+  import Dock from './Dock.svelte';
   import Settings from './Settings.svelte';
   import StructurePanel from './StructurePanel.svelte';
   import TopBar from './TopBar.svelte';
@@ -22,6 +24,8 @@
   let toast = $state('');
   let showSettings = $state(false);
   let picked = $state<number | null>(null);
+  let docked = $state(false);
+  let reborn = $state(0);
   let hint = $state('');
   let net: Net | null = null;
 
@@ -34,9 +38,11 @@
   const freeSlots = $derived(
     game.version ? structures.reduce((n, s) => n + slotsOf(s.stars.length) - s.buildings.length, 0) : 0,
   );
+  const canRebirth = $derived(game.version && game.world ? stellarGain(game.world) > 0 : false);
   const open = $derived(picked !== null && game.version && game.world?.structures[picked] ? picked : null);
 
   function show(structure: number) {
+    docked = false;
     picked = structure;
     scene?.focus(structure);
   }
@@ -86,6 +92,12 @@
 
     function announce(e: GameEvent) {
       scene?.event(e);
+      if (e.t === 'prestiged') {
+        reborn++;
+        picked = null;
+        hint = `A new sky, and ${e.gain} stellar for the team`;
+        setTimeout(() => (hint = ''), 4000);
+      }
       const mine = 'by' in e && e.by === game.me;
       // Your own clicks were already heard the moment you made them.
       if (!((e.t === 'clicked' || e.t === 'earned') && mine)) sound(e, mine);
@@ -97,7 +109,10 @@
       reducedMotion: isReducedMotion(),
       lowPower,
       onAction: act,
-      onPick: (structure) => (picked = structure),
+      onPick: (structure) => {
+        picked = structure;
+        docked = false;
+      },
       now: serverNow,
       onClick: (star, earns) => {
         if (!game.me) return;
@@ -164,6 +179,25 @@
     Build{#if freeSlots > 0}<span class="count">{freeSlots}</span>{/if}
   </button>
 
+  {#if docked}
+    <Dock onAct={act} onClose={() => (docked = false)} />
+  {/if}
+
+  <button
+    class={['upgrades', { ready: canRebirth }]}
+    aria-expanded={docked}
+    onclick={() => {
+      docked = !docked;
+      picked = null;
+    }}
+  >
+    Upgrades
+  </button>
+
+  {#key reborn}
+    {#if reborn > 0}<div class="rebirth" aria-hidden="true"></div>{/if}
+  {/key}
+
   <p class="toast" role="status" aria-live="polite">{toast || hint}</p>
 
   {#if game.fatal}
@@ -192,6 +226,32 @@
     -webkit-touch-callout: none;
   }
   .sky :global(canvas) { display: block; position: absolute; inset: 0; }
+  .upgrades {
+    position: absolute;
+    right: max(0.75rem, env(safe-area-inset-right));
+    bottom: max(0.75rem, env(safe-area-inset-bottom));
+  }
+  .upgrades.ready { border-color: var(--amber); color: var(--amber); }
+  /* The old sky flashes out as the new one arrives. */
+  .rebirth {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+    background: radial-gradient(circle, #f4f1ff, #7b5cff 40%, #0b0a1a 75%);
+    animation: rebirth 1.6s ease-out forwards;
+  }
+  @keyframes rebirth {
+    from { opacity: 1; transform: scale(1.4); }
+    to { opacity: 0; transform: scale(1); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .rebirth { animation-name: rebirth-fade; }
+  }
+  @keyframes rebirth-fade {
+    from { opacity: 0.8; }
+    to { opacity: 0; }
+  }
   .build {
     position: absolute;
     left: max(0.75rem, env(safe-area-inset-left));
@@ -202,6 +262,8 @@
   }
   @media (max-width: 560px) {
     .build[aria-expanded='true'] { display: none; }
+    .room:has(:global(.sheet)) .upgrades:not([aria-expanded='true']) { display: none; }
+    .upgrades[aria-expanded='true'] { display: none; }
   }
   .build.ready { border-color: var(--amber); }
   .count {

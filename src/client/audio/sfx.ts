@@ -72,6 +72,15 @@ export function play(e: GameEvent, ctx: PlayContext): void {
       [523.25, 659.25, 987.77].forEach((note, i) => bell({ freq: note, delay: i * 0.08, gain: 0.1, to: mine ? 'effects' : 'teammate' }));
       return;
     }
+    case 'bought': {
+      [659.25, 830.61].forEach((note, i) => bell({ freq: note, delay: i * 0.1, gain: 0.1, to: mine ? 'effects' : 'teammate' }));
+      return;
+    }
+    case 'prestiged': {
+      [261.63, 392, 523.25, 783.99, 1046.5].forEach((note, i) => bell({ freq: note, delay: i * 0.18, length: 3, gain: 0.12 }));
+      bass({ freq: 65.41, delay: 0.1 });
+      return;
+    }
     case 'join':
     case 'leave': {
       if (mine) return;

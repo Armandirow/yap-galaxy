@@ -3,7 +3,9 @@ import { levelCost, slotsOf } from './buildings.ts';
 import { clickPower, harvestValue, production } from './economy.ts';
 import { aim, pulse, reachable } from './generator.ts';
 import { linkCost, linkProblem, structurePoints } from './links.ts';
-import { clicksNeeded, starAt, starsIn, startStars } from './map.ts';
+import { clicksNeeded, starAt, starsIn } from './map.ts';
+import { startingSky, stellarGain, upgradeCost } from './prestige.ts';
+import { rng } from './rng.ts';
 import { linksInside, lockedInside, lockedStars, newFaces, type Face } from './structures.ts';
 import type {
   Action, Changes, ErrorCode, GameEvent, Link, PlayerId, StarId, Structure, World,
@@ -32,11 +34,9 @@ export function mergeChanges(into: Changes, from: Changes): void {
 }
 
 export function createWorld(seed: number, now: number, teamName: string): World {
-  const stars: World['stars'] = {};
-  for (const id of startStars(0)) stars[id] = { p: clicksNeeded(starAt(seed, id)!), f: 0, u: 1 };
   return {
     schemaVersion: 2, seed, teamName, starlight: 0, simAt: now, nextId: 1,
-    stars, links: {}, structures: {}, players: {}, connected: [], away: null,
+    stars: startingSky(seed, 0), links: {}, structures: {}, players: {}, connected: [], away: null,
     stellar: 0, upgrades: { click: 0, auto: 0, yield: 0, reach: 0, start: 0 }, prestiges: 0,
     runUnlocked: 0, runPlayers: [], best: { unlocked: 0, largest: 0, players: 0 },
   };
@@ -88,7 +88,9 @@ export function advance(world: World, now: number): Step {
   if (to === from) return { events, changes };
   if (world.connected.length > 0) {
     world.starlight += (production(world) * (to - from)) / 1000;
-    for (const star of generate(world, from, to, 1, changes)) events.push({ t: 'unlocked', star, by: null });
+    const opened = generate(world, from, to, 1, changes);
+    for (const star of opened) events.push({ t: 'unlocked', star, by: null });
+    if (opened.length > 0) recordBest(world);
   } else if (world.away) {
     const ms = Math.max(0, Math.min(to, world.away.since + OFFLINE.capMs) - from);
     if (ms === 0) return { events, changes };
@@ -97,6 +99,7 @@ export function advance(world: World, now: number): Step {
     world.away.earned += earned;
     // Nobody is there to watch, so the unlocks are only counted.
     world.away.unlocked += generate(world, from, from + ms, OFFLINE.rate, changes).length;
+    recordBest(world);
     changes.meta = true;
   }
   return { events, changes };
@@ -233,6 +236,34 @@ function act(world: World, action: Action, ctx: ActionContext, step: Step): Erro
       changes.meta = true;
       return null;
     }
+    case 'prestige': {
+      const gain = stellarGain(world);
+      if (gain < 1) return 'not_ready';
+      recordBest(world);
+      world.stellar += gain;
+      world.prestiges++;
+      world.seed = Math.floor(rng(world.seed, world.prestiges)() * 0x1_0000_0000);
+      world.stars = startingSky(world.seed, world.upgrades.start);
+      world.links = {};
+      world.structures = {};
+      world.starlight = 0;
+      world.runUnlocked = 0;
+      world.runPlayers = [];
+      // Nothing of the old sky is left to patch: whoever holds a copy needs the whole world again.
+      changes.meta = true;
+      events.push({ t: 'prestiged', by, gain });
+      return null;
+    }
+    case 'buy': {
+      const cost = upgradeCost(world, action.upgrade);
+      if (cost === null) return 'maxed';
+      if (cost > world.stellar) return 'no_stellar';
+      world.stellar -= cost;
+      world.upgrades[action.upgrade]++;
+      changes.meta = true;
+      events.push({ t: 'bought', upgrade: action.upgrade, by });
+      return null;
+    }
     case 'name': {
       const name = action.name.trim();
       if (!name || name.length > 24) return 'not_ready';
@@ -240,8 +271,6 @@ function act(world: World, action: Action, ctx: ActionContext, step: Step): Erro
       changes.meta = true;
       return null;
     }
-    default:
-      return 'not_ready';
   }
 }
 

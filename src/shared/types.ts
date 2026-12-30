@@ -34,7 +34,7 @@ export type Action =
   | { t: 'prestige' } | { t: 'buy'; upgrade: UpgradeId } | { t: 'name'; name: string };
 export type ErrorCode = 'no_star' | 'no_link' | 'same_star' | 'locked' | 'too_far' | 'unlinked' | 'exists'
   | 'too_long' | 'blocked' | 'crosses' | 'inside' | 'locked_inside' | 'poor' | 'not_yours' | 'no_structure' | 'no_slot'
-  | 'maxed' | 'not_ready' | 'stale';
+  | 'maxed' | 'not_ready' | 'no_stellar' | 'stale';
 export type GameEvent =
   | { t: 'clicked'; star: StarId; by: PlayerId } | { t: 'earned'; star: StarId; by: PlayerId; amount: number }
   | { t: 'unlocked'; star: StarId; by: PlayerId | null } // null = a structure

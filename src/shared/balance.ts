@@ -33,3 +33,7 @@ export const PULSE_MS = 5000;
 export const PULSE_CLICKS = 5;
 /** Production a booster level adds to each structure sharing a star with it. */
 export const BOOST_STEP = 0.25;
+
+export const STARS_PER_STELLAR = 50;
+/** Highest level of each upgrade. Reaching a level costs that many stellar. */
+export const UPGRADES = { click: 10, auto: 10, yield: 10, reach: 10, start: 5 };
