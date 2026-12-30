@@ -1,4 +1,4 @@
-# Constellation Loom v2: design
+# Astrolink v2: design (formerly Constellation Loom)
 
 Supersedes `2026-12-30-constellation-loom-design.md` where they differ. Everything not mentioned here (look, palette, sound style, identity, limits, accessibility, performance budget, technical constraints) stays as in v1.
 

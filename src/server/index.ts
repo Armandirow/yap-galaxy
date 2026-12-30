@@ -12,7 +12,7 @@ const server = await createServer({
   staticDir: existsSync(dist) ? dist : undefined,
   allowedOrigins: process.env.ALLOWED_ORIGINS?.split(',').map((o) => o.trim()).filter(Boolean),
 });
-console.log(`Constellation Loom listening on http://localhost:${server.port}`);
+console.log(`Astrolink listening on http://localhost:${server.port}`);
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {

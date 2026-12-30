@@ -1,4 +1,4 @@
-# Constellation Loom
+# Astrolink
 
 A cooperative incremental game in the browser. Open stars by clicking, link them into loops that wake and produce
 Starlight, build in them, and rebirth the sky for lasting upgrades. Up to six players share a room by its link.
@@ -18,8 +18,8 @@ pnpm build && pnpm start  # production, http://localhost:8788
 With Docker:
 
 ```sh
-docker build -t constellation-loom .
-docker run -p 8788:8788 -v loom-data:/data constellation-loom
+docker build -t astrolink .
+docker run -p 8788:8788 -v loom-data:/data astrolink
 ```
 
 | Variable | Default | |
