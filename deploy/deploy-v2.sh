@@ -3,14 +3,14 @@
 set -eu
 cd "$(dirname "$0")/.."
 sha=$(git rev-parse --short HEAD)
-ssh bamboo-docker "mkdir -p ~/stacks/constellation-loom-v2/data ~/stacks/constellation-loom-v2/src-$sha && cp ~/stacks/constellation-loom/Dockerfile ~/stacks/constellation-loom-v2/Dockerfile.base"
+ssh bamboo-docker "mkdir -p ~/stacks/constellation-loom-v2/data ~/stacks/constellation-loom-v2/src-$sha"
 git archive HEAD | ssh bamboo-docker "tar xf - -C ~/stacks/constellation-loom-v2/src-$sha"
-ssh bamboo-docker "cd ~/stacks/constellation-loom-v2 && cp Dockerfile.base Dockerfile && cat > compose.next.yaml <<YAML
+ssh bamboo-docker "cd ~/stacks/constellation-loom-v2 && cat > compose.next.yaml <<YAML
 services:
   constellation-loom-v2:
     build:
       context: ./src-$sha
-      dockerfile: ../Dockerfile
+      dockerfile: Dockerfile
     image: constellation-loom:$sha
     restart: unless-stopped
     environment:

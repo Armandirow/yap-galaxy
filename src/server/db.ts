@@ -18,7 +18,8 @@ const SCHEMA_VERSION = 2;
 
 export function openDb(path: string, now: () => number): Db {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
-  const db = new DatabaseSync(path);
+  // A backup or a second process may hold the file for a moment; wait rather than fail.
+  const db = new DatabaseSync(path, { timeout: 5000 });
   db.exec(`
     PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS rooms(
