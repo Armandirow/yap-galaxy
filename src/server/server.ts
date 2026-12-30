@@ -8,6 +8,7 @@ import type { RoomState } from '../shared/types.ts';
 import { newRoomCode } from './identity.ts';
 import { bucketsBy } from './limits.ts';
 import { Room, send, type Connection } from './room.ts';
+import { serveStatic } from './static.ts';
 
 export interface ServerOptions {
   port: number;
@@ -49,7 +50,8 @@ export async function createServer(opts: ServerOptions): Promise<GameServer> {
       res.writeHead(201, { 'content-type': 'application/json' }).end(JSON.stringify({ code }));
       return;
     }
-    res.writeHead(404).end();
+    if (opts.staticDir) void serveStatic(opts.staticDir, req, res);
+    else res.writeHead(404).end();
   });
 
   const originAllowed = (req: IncomingMessage): boolean => {

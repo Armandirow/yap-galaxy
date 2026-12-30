@@ -13,3 +13,10 @@ describe('formatNumber', () => {
     expect(formatNumber(n)).toBe(text);
   });
 });
+
+describe('formatNumber with decimals', () => {
+  it('keeps them only below a thousand', () => {
+    expect(formatNumber(0.64, 1)).toBe('0.6');
+    expect(formatNumber(1500, 1)).toBe('1.50K');
+  });
+});

@@ -1,2 +1,30 @@
-:root { color-scheme: dark; }
-html, body { margin: 0; background: #0b0a1a; color: #f4f1ff; }
+:root {
+  color-scheme: dark;
+  --void: #0b0a1a;
+  --violet: #7b5cff;
+  --magenta: #ff4fd8;
+  --ice: #9be8ff;
+  --amber: #ffb443;
+  --text: #f4f1ff;
+  --heading: 'Space Grotesk', system-ui, sans-serif;
+  --mono: 'Space Mono', ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--void); color: var(--text); font-family: var(--heading); }
+h1, h2, h3 { font-family: var(--heading); font-weight: 700; }
+button, input {
+  font: inherit;
+  color: var(--text);
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid var(--violet);
+  background: #16142e;
+  padding: 0.5rem 0.9rem;
+}
+button { cursor: pointer; }
+button:hover:not(:disabled) { background: #221f46; }
+button:disabled { opacity: 0.55; cursor: default; }
+button.primary { background: #5a3fd6; border-color: var(--ice); }
+button.primary:hover:not(:disabled) { background: #6a4cf0; }
+:focus-visible { outline: 2px solid var(--ice); outline-offset: 2px; }
+.panel { background: rgba(22, 20, 46, 0.92); border: 1px solid rgba(123, 92, 255, 0.5); border-radius: 16px; }
