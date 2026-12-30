@@ -42,7 +42,7 @@ v1 non-goals now reversed **[Owner]:** scoreboard and prestige with permanent up
 
 ## Links
 - Between two unlocked stars, max length 260 plus bonuses, no crossing, not within 14 units of a third star, not inside a finished structure.
-- **[Owner]** Cost grows with length and with the number of stars already linked. **[Builder]** formula: `ceil(length/10 × (1 + n/8)²)`, `n` = stars that have at least one link.
+- **[Owner]** Cost grows with length and with the number of stars already linked. **[Builder]** formula: `ceil(length/10 × (1 + n/12)²)` (divisor raised from 8 by the pacing bot), `n` = stars that have at least one link.
 - **[Builder]** While the sky has no link at all, the next link is free. This is how a team starts, and it removes every dead end: any link gives two stars that earn.
 - Unravel: by its creator, or by anyone once the creator has been gone 24 h; refunds half of what was paid.
 
@@ -51,7 +51,7 @@ v1 non-goals now reversed **[Owner]:** scoreboard and prestige with permanent up
 - Structures never overlap: a link whose middle is inside a structure is refused. A loop that would surround an existing structure is allowed as links but does not become a structure **[Builder]**.
 - Detection: when a link is added, walk the planar face on each side of it (at each star take the next link clockwise), drop dead-end spurs, keep faces with positive area.
 - **[Owner]** Bigger means more. Production: `0.1 × N^1.5` Starlight/s; ×1.5 if 2 or more players wove it **[Builder, kept from v1]**.
-- **[Owner]** It clicks for you and never links. Auto-charge: `N/10` clicks/s to the locked star nearest its centre among those within 260 units of a perimeter star. No target, no effect.
+- **[Owner]** It clicks for you and never links. Auto-charge: `N/12.5` clicks/s to the locked star nearest its centre among those within 480 units of a perimeter star. No target, no effect. **[Builder]** Both numbers come from the pacing bot: with 260 units structures ran out of stars within minutes and sat idle.
 - Removing a perimeter link dissolves the structure and refunds its buildings in full **[Builder]**. Remaining loops are not re-formed until a new link closes one.
 
 ## Buildings (stage 2)
@@ -92,6 +92,8 @@ The server owns the state. `welcome` carries the whole sparse state; after that,
 
 ## Pacing targets (two players, 5 clicks/s each, greedy bot)
 First structure ≤ 2 min. Auto-charge reaches 5 clicks/s between 15 and 45 min. 450 stars unlocked (3 stellar) between 90 and 180 min. Numbers may be tuned; the bot test is the judge.
+
+Measured at stage 1 (seeds 1-3, two bots): first structure 3-24 s; auto-charge first touches 5 clicks/s at 25-31 min and then moves between about 2 and 10; 450 stars unlocked at 96-109 min. The 450 figure has no upgrades or buildings yet.
 
 ## Look first
 Stop for the owner after stage 1: endless sky, click-to-unlock, structures producing and auto-charging, saved.

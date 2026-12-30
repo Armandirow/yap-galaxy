@@ -101,7 +101,7 @@ export type GameEvent =
 
 **Files:** Create `src/shared/{map,links}.ts`, `test/shared/{map,links}.test.ts`; modify `types.ts`, `balance.ts` (add, keep old exports until Task 3; in `types.ts` add only the new names here and replace `Action`, `ErrorCode`, `GameEvent` and `RoomState` in Task 3).
 **Produces:**
-- `balance.ts`: `CELL=120`, `JITTER=20`, `GRID=4096`, `LINK_MAX=260`, `CLEARANCE=14`, `REACH=260`, `UNLOCK_BAND=360`, `UNLOCK_TABLE=[3,10,50]`, `UNLOCK_GROWTH=4`, `UNLOCK_CAP=1e12`, `HARVEST_RING=600`, `LINK_DIVISOR=8`, `OFFLINE={rate:0.5,capMs:28_800_000}`, `MICRO=1_000_000`
+- `balance.ts`: `CELL=120`, `JITTER=20`, `GRID=4096`, `LINK_MAX=260`, `CLEARANCE=14`, `REACH=260`, `UNLOCK_BAND=360`, `UNLOCK_TABLE=[3,10,50]`, `UNLOCK_GROWTH=4`, `UNLOCK_CAP=1e12`, `HARVEST_RING=600`, `LINK_DIVISOR=12`, `CHARGE_REACH=480`, `CHARGE_PER_STAR=80`, `OFFLINE={rate:0.5,capMs:28_800_000}`, `MICRO=1_000_000`
 - `map.ts`: `starId(i, j)`, `cellOf(id): {i,j}`, `starAt(seed, id): Star | null` (null outside the grid), `starsIn(seed, x0, y0, x1, y1): Star[]`, `distFromCentre(star): number`, `clicksNeeded(star): number`, `startStars(startLevel: number): StarId[]` ((0,0), (1,0), (0,1), then `4 × level` more in ring order)
 - `links.ts`: `linkProblem(world, a, b): ErrorCode | null` (all but funds), `linkedStars(world): Set<StarId>`, `linkLength(world, a, b)`, `maxLength(world, a, b): number`, `linkCost(world, a, b): number`, `inPolygon(p, poly): boolean` (boundary is outside), `signedArea(poly): number`
 
@@ -126,7 +126,7 @@ Algorithm, for each direction of the new link: start on edge u→v; at `v` take 
 
 **Files:** Rewrite `src/shared/{sim,economy}.ts`, `test/shared/{sim,fixture}.ts`; delete `sky.ts`, `constellations.ts` and their tests.
 **Produces:**
-- `economy.ts`: `clickPower(world)`, `harvestValue(world, star: Star)`, `structureRate(world, s): number` (Starlight/s), `production(world)`, `chargeRate(world, s): number` (integer millionths of a click per ms: `N × 50 × 2^upgrades.auto × (2 + sum of pulsar levels)`); `clickPower = 2^upgrades.click`, `chargeReach(s)`, `displayStarlight(world, atMs)`
+- `economy.ts`: `clickPower(world)`, `harvestValue(world, star: Star)`, `structureRate(world, s): number` (Starlight/s), `production(world)`, `chargeRate(world, s): number` (integer millionths of a click per ms: `N × CHARGE_PER_STAR × 2^upgrades.auto × (2 + sum of pulsar levels) / 2`); `clickPower = 2^upgrades.click`, `chargeReach(s)` (`CHARGE_REACH + 120 × best pulsar level`), `displayStarlight(world, atMs)`
 - `sim.ts`: `createWorld(seed, now, teamName): World`; `advance(world, now): {events; changes}`; `apply(world, action, {playerId, now}): {ok: true; events; changes} | {ok: false; error: ErrorCode}`; `join(world, {id,name}, now): {events; changes; away: {amount: number; unlocked: number; ms: number} | null}`; `leave(world, id, now): {events; changes}`. **All mutate `world` in place** and record what they touched; `apply` checks everything before mutating and leaves the world untouched on failure (apart from `advance`).
 
 Rules:

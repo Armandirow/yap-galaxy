@@ -1,4 +1,4 @@
-import { HARVEST_RING, OFFLINE, REACH } from './balance.ts';
+import { CHARGE_PER_STAR, CHARGE_REACH, HARVEST_RING, OFFLINE } from './balance.ts';
 import { distFromCentre } from './map.ts';
 import type { BuildingKind, Star, Structure, World } from './types.ts';
 
@@ -26,11 +26,11 @@ export function production(world: World): number {
 
 /** Micro-clicks per millisecond at the full (someone connected) rate. */
 export function chargeRate(world: World, s: Structure): number {
-  return s.stars.length * 50 * 2 ** world.upgrades.auto * (2 + sum(levels(s, 'pulsar')));
+  return (s.stars.length * CHARGE_PER_STAR * 2 ** world.upgrades.auto * (2 + sum(levels(s, 'pulsar')))) / 2;
 }
 
 export function chargeReach(s: Structure): number {
-  return REACH + PULSAR_REACH * Math.max(0, ...levels(s, 'pulsar'));
+  return CHARGE_REACH + PULSAR_REACH * Math.max(0, ...levels(s, 'pulsar'));
 }
 
 /** What the pool shows at a moment after the last simulation step. */

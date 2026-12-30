@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { LINK_DIVISOR } from '../../src/shared/balance.ts';
 import { distFromCentre } from '../../src/shared/map.ts';
 import { inPolygon, linkCost, linkLength, linkProblem, linkedStars, maxLength, signedArea } from '../../src/shared/links.ts';
 import { distToSegment } from '../../src/shared/geometry.ts';
@@ -92,9 +93,9 @@ describe('link cost', () => {
     expect(linkedStars(w).size).toBe(2);
     const length = linkLength(w, id(0, 0), id(0, 1));
     expect(length).toBeGreaterThan(distFromCentre({ id: 0, x: 0, y: 0, mag: 1 }));
-    expect(linkCost(w, id(0, 0), id(0, 1))).toBe(Math.ceil((length / 10) * (1 + 2 / 8) ** 2));
+    expect(linkCost(w, id(0, 0), id(0, 1))).toBe(Math.ceil((length / 10) * (1 + 2 / LINK_DIVISOR) ** 2));
     addLink(w, id(3, 0), id(4, 0));
-    expect(linkCost(w, id(0, 0), id(0, 1))).toBe(Math.ceil((length / 10) * (1 + 4 / 8) ** 2));
+    expect(linkCost(w, id(0, 0), id(0, 1))).toBe(Math.ceil((length / 10) * (1 + 4 / LINK_DIVISOR) ** 2));
   });
 });
 

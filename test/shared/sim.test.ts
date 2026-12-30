@@ -161,10 +161,10 @@ describe('auto-charge', () => {
     const w = triangle();
     const structure = Object.values(w.structures)[0]!;
     const target = structure.target!;
-    expect(chargeRate(w, structure)).toBe(300);
-    expect(chargeReach(structure)).toBe(260);
+    expect(chargeRate(w, structure)).toBe(240);
+    expect(chargeReach(structure)).toBe(480);
     const step = advance(w, 1000);
-    expect(w.stars[target]).toEqual({ p: 0, f: 300_000, u: 0 });
+    expect(w.stars[target]).toEqual({ p: 0, f: 240_000, u: 0 });
     expect([...step.changes.stars]).toEqual([target]);
     const links = Object.keys(w.links).length;
     const done = advance(w, 10 * 60_000);
@@ -179,7 +179,7 @@ describe('auto-charge', () => {
     const w = triangle();
     const structure = Object.values(w.structures)[0]!;
     w.upgrades.auto = 3;
-    expect(chargeRate(w, structure)).toBe(2400);
+    expect(chargeRate(w, structure)).toBe(1920);
   });
 
   it('creeps along a star far too costly to finish, cheaply, without losing a click', () => {
@@ -194,8 +194,8 @@ describe('auto-charge', () => {
     expect(performance.now() - started).toBeLessThan(100);
     const target = Object.values(w.structures)[0]!.target!;
     expect(clicksNeeded(at(w, far - 1, 0))).toBe(1e12);
-    // Half of 300 millionths per millisecond for eight hours.
-    expect(w.stars[target]).toEqual({ p: 4320, f: 0, u: 0 });
+    // Half of 240 millionths per millisecond for eight hours.
+    expect(w.stars[target]).toEqual({ p: 3456, f: 0, u: 0 });
   });
 
   it('gives the same sky after one hour in one step or in ticks', () => {
