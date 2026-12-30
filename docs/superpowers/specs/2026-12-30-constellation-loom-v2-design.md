@@ -33,7 +33,7 @@ v1 non-goals now reversed **[Owner]:** scoreboard and prestige with permanent up
 
 ## Unlocking and earning
 - **[Owner]** A star needs a number of clicks to unlock; the whole team fills the same star.
-- **[Owner]** Clicks needed grow exponentially ("3, 10, 50, …"). **[Builder]** Stepped by distance band, `band = floor(d / 360)`, `d` = distance from the centre: 3, 10, 50, then ×4 per further band (200, 800, 3 200, …), capped at 10¹². The table and the factor are in `balance.ts`. Progress is shown on the star.
+- **[Owner]** Clicks needed grow exponentially ("3, 10, 50, …"), and steeply (after stage 1). **[Builder]** Stepped by distance band, `band = floor(d / 240)`, `d` = distance from the centre: 3, 10, 50, 300, 2 000, 12 000, then ×6 per further band, capped at 10¹². The table and the factor are in `balance.ts`. Progress is shown on the star.
 - **[Builder]** A locked star accepts clicks only if it is within base link range (260 + link upgrade) of an unlocked star.
 - Holding the pointer repeats at 5/s. Server limit 12/s, burst 15, per player. No energy budget.
 - **[Owner]** Clicking a **linked** star earns Starlight: `magnitude × (1 + floor(d/600)) × clickPower`.
@@ -53,15 +53,15 @@ v1 non-goals now reversed **[Owner]:** scoreboard and prestige with permanent up
 - **[Owner]** A loop cannot close while a star inside it is locked; the closing link is refused and says how many. (Saved structures from before the rule keep their shape, and the stars inside are opened.)
 - Structures never overlap: a link whose middle is inside a structure is refused. A loop that would surround an existing structure is allowed as links but does not become a structure **[Builder]**.
 - Detection: when a link is added, walk the planar face on each side of it (at each star take the next link clockwise), drop dead-end spurs, keep faces with positive area.
-- **[Owner]** Bigger means more. Production: `0.1 × N^1.5` Starlight/s; ×1.5 if 2 or more players wove it **[Builder, kept from v1]**.
-- **[Owner]** It clicks for you and never links. Auto-charge: `N/12.5` clicks/s to the locked star nearest its centre among those within 480 units of a perimeter star. No target, no effect. **[Builder]** Both numbers come from the pacing bot: with 260 units structures ran out of stars within minutes and sat idle.
+- **[Owner]** Bigger pays much more. Production: `0.2 × (N − 2)²` Starlight/s for a loop of N stars; ×1.5 if 2 or more players wove it **[Builder, kept from v1]**. **[Builder]** `(N − 2)²` rather than `N²`, so that cutting a loop with a link, or meshing the same stars into small shapes, always pays less than one big loop.
+- **[Owner]** A structure never clicks by itself and never links. Only the click generator building clicks automatically (after stage 1).
 - Removing a perimeter link dissolves the structure and refunds its buildings in full **[Builder]**. Remaining loops are not re-formed until a new link closes one.
 
 ## Buildings (stage 2)
 Slots: `min(5, floor(N/3))`. Anyone builds. Three levels; level L costs `base × 3^(L−1)`. Demolish refunds half. Repeats allowed.
 | Building | base | per level |
 |---|---|---|
-| Pulsar (pulses) | 100 | auto-charge +50%; reach +120 (reach takes the best Pulsar) |
+| Pulsar (click generator) | 100 | clicks the nearest locked star every few seconds; described in "Buildings" |
 | Prism | 150 | structure production +50% |
 | Spindle (long links) | 250 | +60 link length for links touching this perimeter (best only) |
 
@@ -73,14 +73,14 @@ Slots: `min(5, floor(N/3))`. Anyone builds. Three levels; level L costs `base ×
 | id | per level | max |
 |---|---|---|
 | click | click power ×2 (unlock progress and earnings), so 2^level **[Builder]** | 10 |
-| auto | auto-charge ×2, so 2^level **[Builder]** | 10 |
+| auto | click generators ×2, so 2^level **[Builder]** | 10 |
 | yield | structure production +25% | 10 |
 | reach | link length +20 | 10 |
 | start | +4 starting stars around the centre (from next reset) | 5 |
 
 ## Offline
 - **[Owner]** With nobody connected, structures keep producing into the shared pool for at most 8 h.
-- **[Builder]** At 50% rate (as v1), for both Starlight and auto-charge. "While you were away" shows Starlight and stars unlocked, if away ≥ 60 s.
+- **[Builder]** At 50% rate (as v1), for Starlight and click generators. "While you were away" shows Starlight and stars unlocked, if away ≥ 60 s.
 
 ## Scoreboard (stage 2)
 - **[Owner]** Shows each team's best-ever run next to its current run.
@@ -94,9 +94,9 @@ Comet, collapse and vote, Nova, `brighter`/`longer`/`keen` upgrades, per-star pa
 The server owns the state. `welcome` carries the whole sparse state; after that, deltas of changed entries at up to 10 Hz with a revision number, and a heartbeat every 2 s. A revision gap, or a socket that fell behind, gets a full state again. Actions carry the run number so clicks sent before a reset are dropped.
 
 ## Pacing targets (two players, 5 clicks/s each, greedy bot)
-First structure ≤ 2 min. Auto-charge reaches 5 clicks/s between 15 and 45 min. 450 stars unlocked (3 stellar) between 90 and 180 min. Numbers may be tuned; the bot test is the judge.
+First structure ≤ 2 min. The time to 450 stars is measured and reported (`pnpm test:pacing`), not asserted: the curve is steep on purpose.
 
-Measured at stage 1 (seeds 1-3, two bots): first structure 3-24 s; auto-charge first touches 5 clicks/s at 25-31 min and then moves between about 2 and 10; 450 stars unlocked at 96-109 min. The 450 figure has no upgrades or buildings yet.
+Measured at stage 1, before the steeper curve: first structure 3-24 s; 450 stars unlocked at 96-109 min.
 
 ## Look first
-Stop for the owner after stage 1: endless sky, click-to-unlock, structures producing and auto-charging, saved.
+Stop for the owner after stage 1: endless sky, click-to-unlock, structures producing, saved.

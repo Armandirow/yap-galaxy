@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chargeRate, chargeReach, clickPower, displayStarlight, harvestValue, production } from '../../src/shared/economy.ts';
+import { clickPower, displayStarlight, harvestValue, production } from '../../src/shared/economy.ts';
 import { clicksNeeded, distFromCentre, startStars } from '../../src/shared/map.ts';
 import { linkCost } from '../../src/shared/links.ts';
 import { lockedInside } from '../../src/shared/structures.ts';
@@ -117,13 +117,12 @@ describe('linking', () => {
     const w = triangle();
     const [structure] = Object.values(w.structures);
     expect(structure!.weavers).toBe(1);
-    expect(structure!.target).not.toBeNull();
-    expect(production(w)).toBeCloseTo(0.1 * 3 ** 1.5);
+    expect(production(w)).toBeCloseTo(0.2);
     expect(w.best.largest).toBe(3);
   });
 
   it('pays half again when two players wove it', () => {
-    expect(production(triangle(['p1', 'p2', 'p1']))).toBeCloseTo(0.15 * 3 ** 1.5);
+    expect(production(triangle(['p1', 'p2', 'p1']))).toBeCloseTo(0.3);
   });
 
   it('refunds half a link and dissolves the structures on it', () => {
@@ -157,76 +156,26 @@ describe('linking', () => {
   });
 });
 
-describe('auto-charge', () => {
-  it('clicks the locked star nearest the centre and never links', () => {
+describe('time passing', () => {
+  it('pays for structures and never clicks a star by itself', () => {
     const w = triangle();
-    const structure = Object.values(w.structures)[0]!;
-    const target = structure.target!;
-    expect(chargeRate(w, structure)).toBe(240);
-    expect(chargeReach(structure)).toBe(480);
-    const step = advance(w, 1000);
-    expect(w.stars[target]).toEqual({ p: 0, f: 240_000, u: 0 });
-    expect([...step.changes.stars]).toEqual([target]);
-    const links = Object.keys(w.links).length;
-    const done = advance(w, 10 * 60_000);
-    expect(w.stars[target]!.u).toBe(1);
-    expect(done.events).toContainEqual({ t: 'unlocked', star: target, by: null });
-    expect(structure.target).not.toBe(target);
-    expect(Object.keys(w.links)).toHaveLength(links);
-    expect(w.runUnlocked).toBeGreaterThan(1);
-  });
-
-  it('doubles its rate with each auto upgrade', () => {
-    const w = triangle();
-    const structure = Object.values(w.structures)[0]!;
-    w.upgrades.auto = 3;
-    expect(chargeRate(w, structure)).toBe(1920);
-  });
-
-  it('creeps along a star far too costly to finish, cheaply, without losing a click', () => {
-    const w = world();
-    const far = 3300;
-    const trio = [id(far, 0), id(far + 1, 0), id(far, 1)];
-    addStructure(w, trio);
-    w.connected = [];
-    w.away = { since: 0, earned: 0, unlocked: 0 };
-    const started = performance.now();
-    advance(w, 30 * HOUR);
-    expect(performance.now() - started).toBeLessThan(100);
-    const target = Object.values(w.structures)[0]!.target!;
-    expect(clicksNeeded(at(w, far - 1, 0))).toBe(1e12);
-    // Half of 240 millionths per millisecond for eight hours.
-    expect(w.stars[target]).toEqual({ p: 3456, f: 0, u: 0 });
-  });
-
-  it('gives the same sky after one hour in one step or in ticks', () => {
-    const once = triangle();
-    const ticked = structuredClone(once);
-    advance(once, HOUR);
-    for (let t = 100; t <= HOUR; t += 100) advance(ticked, t);
-    expect(ticked.stars).toEqual(once.stars);
-    expect(ticked.structures).toEqual(once.structures);
-    expect(ticked.runUnlocked).toBe(once.runUnlocked);
-    expect(Math.abs(ticked.starlight / once.starlight - 1)).toBeLessThan(1e-6);
+    const stars = structuredClone(w.stars);
+    const funds = w.starlight;
+    const step = advance(w, HOUR);
+    expect(w.stars).toEqual(stars);
+    expect(step.changes.stars.size).toBe(0);
+    expect(w.starlight).toBeCloseTo(funds + production(w) * 3600);
   });
 
   it('runs at half speed with nobody connected, for eight hours at most', () => {
-    const live = triangle();
-    const empty = structuredClone(live);
-    leave(empty, 'p1', 0);
-    leave(empty, 'p2', 0);
-    advance(live, 4 * HOUR);
-    advance(empty, 8 * HOUR);
-    const unlocked = (w: World) => Object.keys(w.stars).filter((s) => w.stars[s]!.u).sort();
-    expect(unlocked(empty)).toEqual(unlocked(live));
-    expect(empty.away!.earned).toBeCloseTo((production(empty) * 8 * HOUR) / 2000);
-    expect(empty.away!.unlocked).toBe(live.runUnlocked);
-    const stars = structuredClone(empty.stars);
-    const starlight = empty.starlight;
-    advance(empty, 30 * HOUR);
-    expect(empty.stars).toEqual(stars);
-    expect(empty.starlight).toBe(starlight);
-    expect(empty.simAt).toBe(30 * HOUR);
+    const w = triangle();
+    const funds = w.starlight;
+    leave(w, 'p1', 0);
+    leave(w, 'p2', 0);
+    advance(w, 30 * HOUR);
+    expect(w.starlight).toBeCloseTo(funds + production(w) * 4 * 3600);
+    expect(w.away!.earned).toBeCloseTo(production(w) * 4 * 3600);
+    expect(w.simAt).toBe(30 * HOUR);
   });
 
   it('ignores a clock that goes backwards', () => {
@@ -235,19 +184,6 @@ describe('auto-charge', () => {
     const before = structuredClone(w);
     advance(w, 4000);
     expect(w).toEqual(before);
-  });
-
-  it('advances 200 structures through eight hours quickly', () => {
-    const w = world();
-    for (let n = 0; n < 200; n++) {
-      const i = (n % 20) * 3 - 30;
-      const j = Math.floor(n / 20) * 3 - 15;
-      addStructure(w, [id(i, j), id(i + 1, j), id(i, j + 1)]);
-    }
-    const started = performance.now();
-    advance(w, 8 * HOUR);
-    expect(performance.now() - started).toBeLessThan(2000);
-    expect(w.runUnlocked).toBeGreaterThan(300);
   });
 
   it('extrapolates the pool from the last step', () => {
@@ -277,7 +213,6 @@ describe('join and leave', () => {
     const back = join(w, { id: 'p1', name: 'p1' }, 2 * HOUR);
     expect(back.away!.ms).toBe(2 * HOUR);
     expect(back.away!.amount).toBeCloseTo((production(w) * 2 * HOUR) / 2000);
-    expect(back.away!.unlocked).toBeGreaterThan(0);
     expect(back.events).toEqual([{ t: 'join', by: 'p1' }]);
     expect(w.away).toBeNull();
   });

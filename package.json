@@ -12,6 +12,7 @@
     "build": "vite build",
     "start": "node src/server/index.ts",
     "test": "vitest run",
+    "test:pacing": "PACING=1 vitest run test/shared/pacing.test.ts",
     "check": "svelte-check --tsconfig ./tsconfig.json && tsc --noEmit",
     "e2e": "playwright test"
   },

@@ -19,6 +19,7 @@
 - `src/shared` is pure: no I/O, no `Date.now()`, no `Math.random()`. Time and seed are arguments.
 - Star positions and click progress use integer arithmetic only.
 - Owner amendment 2: no link stays inside a structure (removed, full refund, `repair` on load); a link closing a loop around locked stars is refused (`locked_inside`); creatures are drawn inside their loop (`scene/shape.ts`).
+- Owner feedback after the stage 1 try (overrides Tasks 3, 8 and 9 below): bands of 240 units with 3, 10, 50, 300, 2000, 12000 then ×6; no auto-charge (no `chargeRate`, `chargeReach`, `CHARGE_*`, structure target); production `0.2 × (N − 2)²`; only the click generator clicks by itself; pacing test run with `pnpm test:pacing` at milestones, e2e too; deploy only when a whole task is done.
 - Owner amendment (stage 1): unlock clicks are a stepped exponential by distance band (3, 10, 50, then ×4, capped at 1e12). Progress is whole clicks `p` plus millionths `f`, because 1e12 clicks in millionths would not stay an exact integer.
 - The server is the only writer of state. Clients send intentions, never amounts.
 - Plain numbers; all number display through `src/shared/format.ts`. Costs stay polynomial or bounded.

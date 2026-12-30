@@ -7,14 +7,12 @@ export const JITTER = 20;
 /** Cells run from -GRID to GRID - 1 on each axis. */
 export const GRID = 4096;
 export const REACH = 260;
-/** How far from its perimeter a structure can click a locked star. */
-export const CHARGE_REACH = 480;
-/** Millionths of a click per millisecond for each perimeter star: 80 is N/12.5 clicks a second. Keep it even. */
-export const CHARGE_PER_STAR = 80;
 /** Clicks to unlock a star, one entry per distance band from the centre; past the table they multiply. */
-export const UNLOCK_BAND = 360;
-export const UNLOCK_TABLE = [3, 10, 50];
-export const UNLOCK_GROWTH = 4;
+export const UNLOCK_BAND = 240;
+export const UNLOCK_TABLE = [3, 10, 50, 300, 2000, 12_000];
+export const UNLOCK_GROWTH = 6;
+/** Starlight a second is this times (stars on the loop - 2) squared: cutting a loop up always pays less. */
+export const PRODUCTION = 0.2;
 /** No star asks for more, so that click counts stay exact integers. */
 export const UNLOCK_CAP = 1e12;
 export const HARVEST_RING = 600;

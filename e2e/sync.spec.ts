@@ -45,10 +45,6 @@ test('three links make one structure that both players see', async ({ browser },
     await expect.poll(async () => Object.keys((await world(page))!.structures).length).toBe(1);
     await expect(page.getByTestId('rate')).not.toHaveText('+0.0/s');
   }
-  // It clicks its target by itself.
-  const target = Object.values((await world(host))!.structures)[0]!.target!;
-  await expect.poll(async () => (await world(guest))!.stars[target]?.p ?? 0, { timeout: 15_000 }).toBeGreaterThan(0);
-
   await host.waitForTimeout(2500);
   await host.screenshot({ path: info.outputPath('desktop-structure.png') });
   await guest.screenshot({ path: info.outputPath('phone-structure.png') });

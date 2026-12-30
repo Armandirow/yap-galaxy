@@ -65,9 +65,9 @@ describe('map', () => {
 
   it('asks steeply more clicks band by band', () => {
     const star = (x: number, y = 0) => ({ id: 0, x, y, mag: 1 as const });
-    expect([0, 359, 360, 719, 720, 1080, 1440, 1800].map((x) => clicksNeeded(star(x))))
-      .toEqual([3, 3, 10, 10, 50, 200, 800, 3200]);
-    expect(clicksNeeded(star(216, 288))).toBe(10);
+    expect([0, 239, 240, 480, 720, 960, 1200, 1440, 1680].map((x) => clicksNeeded(star(x))))
+      .toEqual([3, 3, 10, 50, 300, 2000, 12_000, 72_000, 432_000]);
+    expect(clicksNeeded(star(144, 192))).toBe(10);
     expect(distFromCentre(star(3, 4))).toBe(5);
   });
 

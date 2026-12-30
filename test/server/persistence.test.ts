@@ -90,7 +90,6 @@ describe('persistence', () => {
     expect(back.welcome.away!.amount).toBeCloseTo((rate * paid * HOUR) / 2000);
     expect(back.welcome.away!.ms).toBe(gone * HOUR);
     expect(back.welcome.away!.unlocked).toBe(unlocked(back.welcome.world) - 3);
-    expect(back.welcome.away!.unlocked).toBeGreaterThan(0);
   });
 
   it('earns the gap once after a crash', async () => {

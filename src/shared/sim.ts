@@ -1,5 +1,5 @@
 import { ABSENT_MS, MICRO, OFFLINE, REACH } from './balance.ts';
-import { chargeRate, chargeReach, clickPower, harvestValue, production } from './economy.ts';
+import { clickPower, harvestValue, production } from './economy.ts';
 import { dist } from './geometry.ts';
 import { linkCost, linkProblem, structurePoints } from './links.ts';
 import { clicksNeeded, starAt, starsIn, startStars } from './map.ts';
@@ -54,41 +54,6 @@ function recordBest(world: World): void {
   };
 }
 
-/** Locked stars a structure can charge, nearest its centre first. */
-function candidates(world: World, s: Structure): StarId[] {
-  const points = structurePoints(world, s);
-  const reach = chargeReach(s);
-  const cx = Math.round(points.reduce((sum, p) => sum + p.x, 0) / points.length);
-  const cy = Math.round(points.reduce((sum, p) => sum + p.y, 0) / points.length);
-  const xs = points.map((p) => p.x);
-  const ys = points.map((p) => p.y);
-  const near = starsIn(
-    world.seed, Math.min(...xs) - reach, Math.min(...ys) - reach, Math.max(...xs) + reach, Math.max(...ys) + reach,
-  );
-  return near
-    .filter((star) => !isUnlocked(world, star.id) && points.some((p) => dist(p, star) <= reach))
-    .map((star) => ({ id: star.id, d: (star.x - cx) ** 2 + (star.y - cy) ** 2 }))
-    .sort((a, b) => a.d - b.d || a.id - b.id)
-    .map((c) => c.id);
-}
-
-// A structure with nothing left in reach stays that way: stars only lock again with a new sky.
-const exhausted = new WeakSet<Structure>();
-
-/** Points every structure without a live target at its next one. */
-function retarget(world: World, changes: Changes, cache = new Map<number, StarId[]>()): void {
-  for (const s of Object.values(world.structures)) {
-    if (s.target === null ? exhausted.has(s) : !isUnlocked(world, s.target)) continue;
-    let list = cache.get(s.id);
-    if (!list) cache.set(s.id, (list = candidates(world, s)));
-    const next = list.find((id) => !isUnlocked(world, id)) ?? null;
-    if (next === null) exhausted.add(s);
-    if (next === s.target) continue;
-    s.target = next;
-    changes.structures.add(s.id);
-  }
-}
-
 /** Adds whole clicks and millionths to a locked star; true when that opens it. */
 function addClicks(world: World, id: StarId, clicks: number, micro: number, changes: Changes): boolean {
   const needed = clicksNeeded(starAt(world.seed, id)!);
@@ -106,41 +71,6 @@ function addClicks(world: World, id: StarId, clicks: number, micro: number, chan
   return true;
 }
 
-/** Structures click their targets for `ms` milliseconds, jumping from one unlock to the next. */
-function charge(world: World, ms: number, scale: number, events: GameEvent[], changes: Changes): number {
-  const cache = new Map<number, StarId[]>();
-  let unlocked = 0;
-  retarget(world, changes, cache);
-  for (let left = ms; left > 0;) {
-    const rates = new Map<StarId, number>();
-    for (const s of Object.values(world.structures)) {
-      if (s.target !== null) rates.set(s.target, (rates.get(s.target) ?? 0) + chargeRate(world, s));
-    }
-    if (rates.size === 0) break;
-    let step = left;
-    for (const [id, full] of rates) {
-      const rate = Math.floor(full * scale);
-      // Only exact when the star is close, which is the only time it limits the step.
-      const star = world.stars[id];
-      const rest = (clicksNeeded(starAt(world.seed, id)!) - (star?.p ?? 0)) * MICRO - (star?.f ?? 0);
-      step = Math.min(step, Math.ceil(rest / rate));
-    }
-    let any = false;
-    for (const [id, full] of rates) {
-      const rate = Math.floor(full * scale);
-      // Split so that rate times a step of hours never leaves the exact integers.
-      if (!addClicks(world, id, rate * Math.floor(step / MICRO), rate * (step % MICRO), changes)) continue;
-      any = true;
-      unlocked++;
-      events.push({ t: 'unlocked', star: id, by: null });
-    }
-    left -= step;
-    if (any) retarget(world, changes, cache);
-  }
-  if (unlocked > 0) recordBest(world);
-  return unlocked;
-}
-
 export function advance(world: World, now: number): Step {
   const events: GameEvent[] = [];
   const changes = newChanges();
@@ -150,15 +80,12 @@ export function advance(world: World, now: number): Step {
   if (to === from) return { events, changes };
   if (world.connected.length > 0) {
     world.starlight += (production(world) * (to - from)) / 1000;
-    charge(world, to - from, 1, events, changes);
   } else if (world.away) {
     const ms = Math.max(0, Math.min(to, world.away.since + OFFLINE.capMs) - from);
     if (ms === 0) return { events, changes };
     const earned = (production(world) * ms * OFFLINE.rate) / 1000;
     world.starlight += earned;
     world.away.earned += earned;
-    // Nobody is there to watch, so the unlocks are only counted.
-    world.away.unlocked += charge(world, ms, OFFLINE.rate, [], changes);
     changes.meta = true;
   }
   return { events, changes };
@@ -223,7 +150,6 @@ function act(world: World, action: Action, ctx: ActionContext, step: Step): Erro
       events.push({ t: 'clicked', star: star.id, by });
       if (addClicks(world, star.id, clickPower(world), 0, changes)) {
         events.push({ t: 'unlocked', star: star.id, by });
-        retarget(world, changes);
       }
       return null;
     }
@@ -249,7 +175,6 @@ function act(world: World, action: Action, ctx: ActionContext, step: Step): Erro
         clearInside(world, face, by, step);
         events.push({ t: 'structure', id: structure.id, weavers });
       }
-      retarget(world, changes);
       return null;
     }
     case 'unravel': {

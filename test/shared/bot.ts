@@ -1,5 +1,5 @@
 import { LINK_DIVISOR, REACH } from '../../src/shared/balance.ts';
-import { chargeRate, harvestValue } from '../../src/shared/economy.ts';
+import { harvestValue } from '../../src/shared/economy.ts';
 import { dist } from '../../src/shared/geometry.ts';
 import { linkedStars, linkProblem } from '../../src/shared/links.ts';
 import { clicksNeeded, distFromCentre, starAt, starsIn } from '../../src/shared/map.ts';
@@ -9,7 +9,6 @@ import type { Action, StarId, World } from '../../src/shared/types.ts';
 
 export interface BotRun {
   firstStructureMs: number;
-  autoFiveMs: number;
   unlocked450Ms: number;
   unlocked: number;
   linked: number;
@@ -76,14 +75,12 @@ function bestLink(world: World, hopeless: Set<string>): Action | null {
 
 export function runBot(opts: {
   seed: number; players: number; clicksPerSec: number; untilMs: number;
-  /** Called every five simulated minutes, for tuning. */
-  sample?: (minute: number, world: World, clicksPerSec: number) => void;
 }): BotRun {
   const world = createWorld(opts.seed, 0, 'bot');
   const players = Array.from({ length: opts.players }, (_, i) => `p${i}`);
   for (const id of players) join(world, { id, name: id }, 0);
   const run: BotRun = {
-    firstStructureMs: Infinity, autoFiveMs: Infinity, unlocked450Ms: Infinity, unlocked: 0, linked: 0, structures: 0,
+    firstStructureMs: Infinity, unlocked450Ms: Infinity, unlocked: 0, linked: 0, structures: 0,
   };
   const hopeless = new Set<string>();
   let open = frontier(world);
@@ -92,10 +89,6 @@ export function runBot(opts: {
   const gap = 1000 / (opts.clicksPerSec * opts.players);
   let turn = 0;
   let shopAt = 0;
-  let sampleAt = 0;
-  /** What the structures are clicking with right now. */
-  const autoRate = () => Object.values(world.structures)
-    .reduce((sum, s) => sum + (s.target === null ? 0 : chargeRate(world, s)), 0);
 
   for (let now = 0; now <= opts.untilMs; now += gap, turn++) {
     const at = Math.round(now);
@@ -137,13 +130,6 @@ export function runBot(opts: {
     }
 
     if (run.firstStructureMs === Infinity && Object.keys(world.structures).length > 0) run.firstStructureMs = at;
-    if (run.autoFiveMs === Infinity) {
-      if (autoRate() >= 5000) run.autoFiveMs = at;
-    }
-    if (opts.sample && now >= sampleAt) {
-      opts.sample(sampleAt / 60_000, world, autoRate() / 1000);
-      sampleAt += 300_000;
-    }
     if (world.runUnlocked >= 450) {
       run.unlocked450Ms = at;
       break;
