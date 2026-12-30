@@ -18,7 +18,18 @@ export const UPGRADES: Record<UpgradeId, { base: number; growth: number; max: nu
   keen: { base: 100, growth: 5, max: 6 },
 };
 export const COMET = { minMs: 90_000, maxMs: 150_000, durationMs: 12_000 };
-export const OFFLINE = { rate: 0.5, capMs: 28_800_000 };
 export const COLLAPSE_SHARE = 0.6;
 export const VOTE_MS = 30_000;
 export const ABSENT_MS = 86_400_000;
+
+export const CELL = 120;
+export const JITTER = 20;
+/** Cells run from -GRID to GRID - 1 on each axis. */
+export const GRID = 4096;
+export const REACH = 260;
+export const UNLOCK_BASE = 3;
+export const UNLOCK_SCALE = 300;
+export const HARVEST_RING = 600;
+export const LINK_DIVISOR = 8;
+export const OFFLINE = { rate: 0.5, capMs: 28_800_000 };
+export const MICRO = 1_000_000;

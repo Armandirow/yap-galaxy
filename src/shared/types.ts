@@ -1,37 +1,44 @@
+export type StarId = number; // (i + 4096) * 8192 + (j + 4096)
 export type PlayerId = string;
 export type Magnitude = 1 | 2 | 4;
-export type UpgradeId = 'brighter' | 'longer' | 'keen';
-export interface Star { id: number; x: number; y: number; mag: Magnitude; lit: boolean }
-export interface Link { id: number; a: number; b: number; by: PlayerId; paid: number } // a < b
-export interface Constellation { id: number; stars: number[]; links: number[] } // stars in cycle order
+export type BuildingKind = 'pulsar' | 'prism' | 'spindle';
+export type UpgradeId = 'click' | 'auto' | 'yield' | 'reach' | 'start';
+export interface Star { id: StarId; x: number; y: number; mag: Magnitude } // generated, never stored
+export interface StarState { p: number; u: 0 | 1 } // p: micro-clicks (1 click = 1_000_000)
+export interface Link { id: number; a: StarId; b: StarId; by: PlayerId; paid: number } // a < b
+export interface Building { kind: BuildingKind; level: 1 | 2 | 3; spent: number }
+export interface Structure {
+  id: number; stars: StarId[]; links: number[]; weavers: number;
+  target: StarId | null; buildings: Building[];
+} // stars in cycle order
 export interface PlayerInfo { id: PlayerId; name: string; color: number; lastSeenAt: number; lastSeq: number } // color 0..5
-export interface Comet { id: number; spawnedAt: number; endsAt: number; y: number; participants: PlayerId[] }
-export interface CollapseVote { expiresAt: number; yes: PlayerId[] }
-export interface Remnant { sky: number; points: [number, number][] }
-export interface RoomState {
-  schemaVersion: 1; seed: number; skyIndex: number; starlight: number;
-  stars: Star[]; links: Link[]; constellations: Constellation[];
-  upgrades: Record<UpgradeId, number>; novas: number; nextId: number;
+export interface RunRecord { unlocked: number; largest: number; players: number }
+export interface World {
+  schemaVersion: 2; seed: number; teamName: string; starlight: number; simAt: number; nextId: number;
+  stars: Record<string, StarState>; links: Record<string, Link>; structures: Record<string, Structure>;
   players: Record<PlayerId, PlayerInfo>; connected: PlayerId[];
-  simAt: number; away: { since: number; earned: number } | null;
-  comet: Comet | null; nextCometAt: number; cometCount: number;
-  vote: CollapseVote | null; remnants: Remnant[];
+  away: { since: number; earned: number; unlocked: number } | null;
+  stellar: number; upgrades: Record<UpgradeId, number>; prestiges: number; // prestiges is the run number
+  runUnlocked: number; runPlayers: PlayerId[]; best: RunRecord;
+}
+/** What a step touched; `meta` stands for every World field not listed here. */
+export interface Changes {
+  stars: Set<StarId>; links: Set<number>; structures: Set<number>;
+  players: Set<PlayerId>; meta: boolean;
 }
 export type Action =
-  | { t: 'harvest'; star: number } | { t: 'light'; star: number }
-  | { t: 'link'; a: number; b: number } | { t: 'unravel'; link: number }
-  | { t: 'upgrade'; id: UpgradeId } | { t: 'comet'; id: number }
-  | { t: 'collapse' } | { t: 'vote' };
-export type ErrorCode = 'no_star' | 'no_link' | 'same_star' | 'unlit' | 'already_lit' | 'exists'
-  | 'too_long' | 'blocked' | 'crosses' | 'poor' | 'not_yours' | 'maxed' | 'not_ready' | 'no_comet' | 'no_vote';
+  | { t: 'click'; star: StarId } | { t: 'link'; a: StarId; b: StarId } | { t: 'unravel'; link: number }
+  | { t: 'build'; structure: number; kind: BuildingKind } | { t: 'improve'; structure: number; slot: number }
+  | { t: 'demolish'; structure: number; slot: number }
+  | { t: 'prestige' } | { t: 'buy'; upgrade: UpgradeId } | { t: 'name'; name: string };
+export type ErrorCode = 'no_star' | 'no_link' | 'same_star' | 'locked' | 'too_far' | 'unlinked' | 'exists'
+  | 'too_long' | 'blocked' | 'crosses' | 'inside' | 'poor' | 'not_yours' | 'no_structure' | 'no_slot'
+  | 'maxed' | 'not_ready' | 'stale';
 export type GameEvent =
-  | { t: 'harvested'; star: number; by: PlayerId; amount: number }
-  | { t: 'lit'; star: number; by: PlayerId }
-  | { t: 'woven'; link: number; by: PlayerId }
-  | { t: 'constellation'; id: number; weavers: number }
-  | { t: 'unravelled'; a: number; b: number; by: PlayerId }
-  | { t: 'bought'; id: UpgradeId; by: PlayerId }
-  | { t: 'cometSpawn'; id: number } | { t: 'cometJoin'; by: PlayerId }
-  | { t: 'cometEnd'; reward: number; participants: number }
-  | { t: 'voteStart'; by: PlayerId } | { t: 'voteFailed' } | { t: 'collapsed'; sky: number }
+  | { t: 'clicked'; star: StarId; by: PlayerId } | { t: 'earned'; star: StarId; by: PlayerId; amount: number }
+  | { t: 'unlocked'; star: StarId; by: PlayerId | null } // null = a structure
+  | { t: 'woven'; link: number; by: PlayerId } | { t: 'structure'; id: number; weavers: number }
+  | { t: 'unravelled'; a: StarId; b: StarId; by: PlayerId } | { t: 'dissolved'; id: number; refund: number }
+  | { t: 'built'; structure: number; kind: BuildingKind; by: PlayerId }
+  | { t: 'bought'; upgrade: UpgradeId; by: PlayerId } | { t: 'prestiged'; by: PlayerId; gain: number }
   | { t: 'join'; by: PlayerId } | { t: 'leave'; by: PlayerId };
