@@ -10,7 +10,7 @@ export interface Db {
   findPlayer(tokenHash: string, code: string): PlayerId | null;
   addPlayer(tokenHash: string, code: string, id: PlayerId): void;
   /** The scoreboard row kept beside each room. */
-  boards(): string[];
+  boards(): { code: string; board: string }[];
   close(): void;
 }
 
@@ -33,7 +33,7 @@ export function openDb(path: string, now: () => number): Db {
       board_json = excluded.board_json, updated_at = excluded.updated_at`);
   const player = db.prepare('SELECT player_id FROM players WHERE token_hash = ? AND room_code = ?');
   const insert = db.prepare('INSERT OR REPLACE INTO players VALUES(?, ?, ?)');
-  const boards = db.prepare('SELECT board_json FROM rooms');
+  const boards = db.prepare('SELECT code, board_json AS board FROM rooms');
 
   return {
     load(code) {
@@ -58,7 +58,7 @@ export function openDb(path: string, now: () => number): Db {
     addPlayer(tokenHash, code, id) {
       insert.run(tokenHash, code, id);
     },
-    boards: () => (boards.all() as { board_json: string }[]).map((row) => row.board_json),
+    boards: () => boards.all() as { code: string; board: string }[],
     close: () => db.close(),
   };
 }

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Board from './Board.svelte';
+
   let { invited, name, onEnter }: { invited: string | null; name: string; onEnter(code: string, name: string): void } =
     $props();
 
@@ -65,6 +67,11 @@
     <p class="note">Anyone with the link can play.</p>
     <p class="problem" role="alert">{problem}</p>
   </form>
+
+  <section class="panel scores" aria-label="Scoreboard">
+    <h2>Best skies</h2>
+    <Board />
+  </section>
 </main>
 
 <style>
@@ -92,6 +99,8 @@
     padding: 1.25rem;
     text-align: left;
   }
+  .scores { width: min(22rem, 100%); padding: 1rem 1.25rem; text-align: left; }
+  .scores h2 { margin: 0 0 0.5rem; font-size: 1.1rem; }
   label { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.9rem; }
   .note { margin: 0; font-size: 0.85rem; opacity: 0.8; }
   .problem { margin: 0; min-height: 1.2em; color: var(--amber); font-size: 0.9rem; }

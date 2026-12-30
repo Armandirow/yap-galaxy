@@ -1,4 +1,5 @@
 import type { WebSocket } from 'ws';
+import { boardRow } from '../shared/board.ts';
 import { starAt } from '../shared/map.ts';
 import type { ClientMsg, Delta, ServerMsg } from '../shared/protocol.ts';
 import { advance, apply, join, leave, mergeChanges, newChanges, repair } from '../shared/sim.ts';
@@ -67,7 +68,7 @@ export class Room {
     this.#savedAt = this.#now();
     if (!this.#dirty) return;
     this.#dirty = false;
-    this.#db.save(this.code, this.world, 'null');
+    this.#db.save(this.code, this.world, JSON.stringify(boardRow(this.world)));
   }
 
   /** Sends everyone away and writes the room down. */

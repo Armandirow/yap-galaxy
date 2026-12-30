@@ -4,8 +4,13 @@
   import { starsFor, stellarGain, upgradeCost } from '../../shared/prestige.ts';
   import type { Action, UpgradeId } from '../../shared/types.ts';
   import { game } from '../lib/game.svelte.ts';
+  import Board from './Board.svelte';
 
-  let { onAct, onClose }: { onAct(action: Action): void; onClose(): void } = $props();
+  let { code, onAct, onClose }: { code: string; onAct(action: Action): void; onClose(): void } = $props();
+
+  const TABS = { upgrades: 'Upgrades', scores: 'Scores' };
+  let tab = $state<keyof typeof TABS>('upgrades');
+  const teamName = $derived(game.version && game.world ? game.world.teamName : '');
 
   let asking = $state(false);
 
@@ -35,12 +40,20 @@
 </script>
 
 {#if view}
-  <section class="panel sheet" aria-label="Upgrades">
+  <section class="panel sheet" aria-label="Team menu">
     <header>
-      <h2>Upgrades · <span class="stellar">{view.stellar} stellar</span></h2>
+      <nav>
+        {#each Object.entries(TABS) as [key, label] (key)}
+          <button aria-pressed={tab === key} onclick={() => (tab = key as keyof typeof TABS)}>{label}</button>
+        {/each}
+      </nav>
       <button aria-label="Close" onclick={onClose}>✕</button>
     </header>
 
+    {#if tab === 'scores'}
+      <Board {code} {teamName} onRename={(name) => onAct({ t: 'name', name })} />
+    {:else}
+    <h2><span class="stellar">{view.stellar} stellar</span></h2>
     {#each view.upgrades as u (u.id)}
       <div class="row">
         <div class="what">
@@ -77,6 +90,7 @@
         </p>
       {/if}
     </div>
+    {/if}
   </section>
 {/if}
 
@@ -93,7 +107,9 @@
   }
   header { display: flex; align-items: center; gap: 0.4rem; }
   header button { min-width: 44px; padding: 0; }
-  h2 { flex: 1; margin: 0; font-size: 1rem; }
+  h2 { margin: 0.6rem 0 0; font-size: 1rem; }
+  nav { flex: 1; display: flex; gap: 0.4rem; }
+  nav button[aria-pressed='true'] { background: #5a3fd6; border-color: var(--ice); }
   .stellar { font-family: var(--mono); color: var(--ice); }
   .row { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.5rem; }
   .what { flex: 1; display: flex; flex-direction: column; }

@@ -180,7 +180,7 @@
   </button>
 
   {#if docked}
-    <Dock onAct={act} onClose={() => (docked = false)} />
+    <Dock {code} onAct={act} onClose={() => (docked = false)} />
   {/if}
 
   <button

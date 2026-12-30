@@ -2,6 +2,7 @@ import { randomInt } from 'node:crypto';
 import { createServer as createHttpServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
+import { boardRow, type BoardRow } from '../shared/board.ts';
 import { PROTOCOL_VERSION, clientMsg } from '../shared/protocol.ts';
 import { createWorld } from '../shared/sim.ts';
 import type { World } from '../shared/types.ts';
@@ -53,6 +54,15 @@ export async function createServer(opts: ServerOptions): Promise<GameServer> {
     room.save();
     rooms.delete(room.code);
   }
+  /** Every listed team, best first. The asker's own row is marked; room codes are never sent. */
+  function board(own: string | null): (BoardRow & { you: boolean })[] {
+    const rows = new Map(db.boards().map((row) => [row.code, JSON.parse(row.board) as BoardRow | null]));
+    for (const room of rooms.values()) rows.set(room.code, boardRow(room.world));
+    return [...rows]
+      .flatMap(([code, row]) => (row ? [{ ...row, you: code === own }] : []))
+      .sort((a, b) => b.best.unlocked - a.best.unlocked)
+      .slice(0, 50);
+  }
   const mayCreate = bucketsBy(10 / 3600, 10, now);
   const mayHello = bucketsBy(30 / 60, 30, now);
 
@@ -63,8 +73,15 @@ export async function createServer(opts: ServerOptions): Promise<GameServer> {
         return;
       }
       const code = newRoomCode();
-      db.save(code, newRoom(now()), 'null');
+      const sky = newRoom(now());
+      db.save(code, sky, JSON.stringify(boardRow(sky)));
       res.writeHead(201, { 'content-type': 'application/json' }).end(JSON.stringify({ code }));
+      return;
+    }
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    if (req.method === 'GET' && url.pathname === '/api/board') {
+      res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+        .end(JSON.stringify(board(url.searchParams.get('code'))));
       return;
     }
     if (opts.staticDir) void serveStatic(opts.staticDir, req, res);
