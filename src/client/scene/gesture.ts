@@ -1,10 +1,12 @@
 export type PointerIn =
-  | { t: 'down'; id: number; x: number; y: number; star: number | null; lit: boolean }
-  | { t: 'move' | 'up' | 'cancel'; id: number; x: number; y: number; star: number | null };
+  | { t: 'down'; id: number; x: number; y: number; star: number | null; lit: boolean; at: number }
+  | { t: 'move' | 'up' | 'cancel'; id: number; x: number; y: number; star: number | null }
+  | { t: 'tick'; now: number };
 
 export type GestureOut =
   | { t: 'tapStar'; star: number }
   | { t: 'tapEmpty' }
+  | { t: 'click'; star: number } // repeated while a press is held still
   | { t: 'link'; a: number; b: number }
   | { t: 'ghost'; from: number; x: number; y: number }
   | { t: 'ghostEnd' }
@@ -14,22 +16,32 @@ export type GestureOut =
 interface Finger { id: number; x: number; y: number }
 export type Gesture =
   | { kind: 'idle' }
-  | { kind: 'press'; finger: Finger; star: number | null; lit: boolean }
+  | { kind: 'press'; finger: Finger; star: number | null; lit: boolean; next: number; held: boolean }
   | { kind: 'draw'; finger: Finger; from: number }
   | { kind: 'pan'; finger: Finger }
   | { kind: 'pinch'; a: Finger; b: Finger };
 
 export const idle: Gesture = { kind: 'idle' };
 const TAP_SLOP = 8;
+const HOLD_MS = 250;
+const REPEAT_MS = 200;
 
 type Result = { g: Gesture; out: GestureOut[] };
 
 export function step(g: Gesture, ev: PointerIn): Result {
+  if (ev.t === 'tick') {
+    if (g.kind !== 'press' || g.star === null || ev.now < g.next) return { g, out: [] };
+    // After a stall one click is enough; the missed ones are not made up.
+    const next = g.next + REPEAT_MS > ev.now ? g.next + REPEAT_MS : ev.now + REPEAT_MS;
+    return { g: { ...g, next, held: true }, out: [{ t: 'click', star: g.star }] };
+  }
   const finger: Finger = { id: ev.id, x: ev.x, y: ev.y };
   const same: Result = { g, out: [] };
 
   if (ev.t === 'down') {
-    if (g.kind === 'idle') return { g: { kind: 'press', finger, star: ev.star, lit: ev.lit }, out: [] };
+    if (g.kind === 'idle') {
+      return { g: { kind: 'press', finger, star: ev.star, lit: ev.lit, next: ev.at + HOLD_MS, held: false }, out: [] };
+    }
     if (g.kind === 'pinch') return same;
     return { g: { kind: 'pinch', a: g.finger, b: finger }, out: g.kind === 'draw' ? [{ t: 'ghostEnd' }] : [] };
   }
@@ -59,6 +71,7 @@ export function step(g: Gesture, ev: PointerIn): Result {
 
   if (ev.t === 'up') {
     if (g.kind === 'press') {
+      if (g.held) return { g: idle, out: [] };
       return { g: idle, out: [g.star === null ? { t: 'tapEmpty' } : { t: 'tapStar', star: g.star }] };
     }
     if (g.kind === 'draw') {

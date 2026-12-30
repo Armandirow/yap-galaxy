@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { fit, frame, pan, toScreen, toWorld, zoomAt } from '../../src/client/scene/camera.ts';
+import { frame, pan, toScreen, toWorld, visibleRect, zoomAt } from '../../src/client/scene/camera.ts';
 
-const sky = { w: 1600, h: 1000 };
 const view = { w: 800, h: 600 };
 const close = (a: { x: number; y: number }, b: { x: number; y: number }) => {
   expect(a.x).toBeCloseTo(b.x);
@@ -9,40 +8,33 @@ const close = (a: { x: number; y: number }, b: { x: number; y: number }) => {
 };
 
 describe('camera', () => {
-  it('fits the whole sky in view, centred', () => {
-    const cam = fit(view, sky);
-    expect(cam.zoom).toBeCloseTo(0.5);
-    close(toScreen(cam, { x: 800, y: 500 }), { x: 400, y: 300 });
+  it('opens on the centre, a little farther out on a narrow screen', () => {
+    const wide = frame(view);
+    expect(wide.zoom).toBe(1);
+    close(toScreen(wide, { x: 0, y: 0 }), { x: 400, y: 300 });
+    expect(frame({ w: 390, h: 700 }).zoom).toBe(0.8);
   });
 
-  it('round-trips between screen and world', () => {
-    const cam = zoomAt(fit(view, sky), { x: 100, y: 100 }, 2);
-    close(toWorld(cam, toScreen(cam, { x: 321, y: 123 })), { x: 321, y: 123 });
+  it('round-trips between screen and world far from the origin', () => {
+    const cam = zoomAt(pan(frame(view), -200_000, 150_000), { x: 100, y: 100 }, 1.7);
+    close(toWorld(cam, toScreen(cam, { x: 200_321, y: -149_877 })), { x: 200_321, y: -149_877 });
   });
 
   it('keeps the point under the fingers while zooming', () => {
-    const cam = fit(view, sky);
+    const cam = frame(view);
     const at = { x: 500, y: 320 };
     close(toScreen(zoomAt(cam, at, 2), toWorld(cam, at)), at);
   });
 
-  it('clamps zoom between fit and three times fit', () => {
-    const cam = fit(view, sky);
-    expect(zoomAt(cam, { x: 0, y: 0 }, 100).zoom).toBeCloseTo(1.5);
-    expect(zoomAt(cam, { x: 0, y: 0 }, 0.01).zoom).toBeCloseTo(0.5);
+  it('clamps zoom but never the position', () => {
+    const cam = frame(view);
+    expect(zoomAt(cam, { x: 0, y: 0 }, 100).zoom).toBe(2);
+    expect(zoomAt(cam, { x: 0, y: 0 }, 0.001).zoom).toBe(0.25);
+    expect(pan(cam, -10_000, 0).x).toBe(10_000);
   });
 
-  it('clamps panning to the sky', () => {
-    const cam = zoomAt(fit(view, sky), { x: 400, y: 300 }, 2);
-    const far = pan(cam, 100_000, 100_000);
-    close(toWorld(far, { x: 0, y: 0 }), { x: 0, y: 0 });
-    const other = pan(cam, -100_000, -100_000);
-    close(toWorld(other, { x: view.w, y: view.h }), { x: 1600, y: 1000 });
-  });
-
-  it('opens a tall screen filled vertically, not as a thin strip', () => {
-    const cam = frame({ w: 390, h: 700 }, sky);
-    expect(cam.zoom).toBeCloseTo(0.7);
-    close(toScreen(cam, { x: 800, y: 500 }), { x: 195, y: 350 });
+  it('gives the world rectangle on screen, with a margin', () => {
+    const cam = zoomAt(frame(view), { x: 400, y: 300 }, 2);
+    expect(visibleRect(cam, 10)).toEqual({ x0: -210, y0: -160, x1: 210, y1: 160 });
   });
 });

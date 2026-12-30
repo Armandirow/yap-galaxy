@@ -1,30 +1,17 @@
 export interface Point { x: number; y: number }
 export interface Size { w: number; h: number }
 /** (x, y) is the world point at the centre of the view; zoom is screen pixels per world unit. */
-export interface Camera { x: number; y: number; zoom: number; view: Size; sky: Size }
+export interface Camera { x: number; y: number; zoom: number; view: Size }
+export interface Rect { x0: number; y0: number; x1: number; y1: number }
 
-const MAX_ZOOM = 3;
-const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-const fitZoom = (view: Size, sky: Size) => Math.min(view.w / sky.w, view.h / sky.h);
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 2;
+const NARROW = 600;
+const clampZoom = (zoom: number) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom));
 
-function axis(centre: number, viewPx: number, skySize: number, zoom: number): number {
-  const half = viewPx / zoom / 2;
-  return half * 2 >= skySize ? skySize / 2 : clamp(centre, half, skySize - half);
-}
-
-function bound(cam: Camera): Camera {
-  const min = fitZoom(cam.view, cam.sky);
-  const zoom = clamp(cam.zoom, min, min * MAX_ZOOM);
-  return { ...cam, zoom, x: axis(cam.x, cam.view.w, cam.sky.w, zoom), y: axis(cam.y, cam.view.h, cam.sky.h, zoom) };
-}
-
-export function fit(view: Size, sky: Size): Camera {
-  return { x: sky.w / 2, y: sky.h / 2, zoom: fitZoom(view, sky), view, sky };
-}
-
-/** Opening view: the sky fills the height, so portrait screens do not start as a thin strip. */
-export function frame(view: Size, sky: Size): Camera {
-  return bound({ ...fit(view, sky), zoom: view.h / sky.h });
+/** Opening view: the centre of the sky, slightly farther out on a narrow screen. */
+export function frame(view: Size): Camera {
+  return { x: 0, y: 0, zoom: view.w < NARROW ? 0.8 : 1, view };
 }
 
 export function toScreen(cam: Camera, p: Point): Point {
@@ -37,17 +24,18 @@ export function toWorld(cam: Camera, p: Point): Point {
 
 /** Moves the sky with the pointer by (dx, dy) screen pixels. */
 export function pan(cam: Camera, dx: number, dy: number): Camera {
-  return bound({ ...cam, x: cam.x - dx / cam.zoom, y: cam.y - dy / cam.zoom });
+  return { ...cam, x: cam.x - dx / cam.zoom, y: cam.y - dy / cam.zoom };
 }
 
 export function zoomAt(cam: Camera, at: Point, factor: number): Camera {
   const anchor = toWorld(cam, at);
-  const min = fitZoom(cam.view, cam.sky);
-  const zoom = clamp(cam.zoom * factor, min, min * MAX_ZOOM);
-  return bound({
-    ...cam,
-    zoom,
-    x: anchor.x - (at.x - cam.view.w / 2) / zoom,
-    y: anchor.y - (at.y - cam.view.h / 2) / zoom,
-  });
+  const zoom = clampZoom(cam.zoom * factor);
+  return { ...cam, zoom, x: anchor.x - (at.x - cam.view.w / 2) / zoom, y: anchor.y - (at.y - cam.view.h / 2) / zoom };
+}
+
+/** The part of the world on screen, grown by `margin` world units. */
+export function visibleRect(cam: Camera, margin: number): Rect {
+  const a = toWorld(cam, { x: 0, y: 0 });
+  const b = toWorld(cam, { x: cam.view.w, y: cam.view.h });
+  return { x0: a.x - margin, y0: a.y - margin, x1: b.x + margin, y1: b.y + margin };
 }

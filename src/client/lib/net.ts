@@ -45,18 +45,21 @@ const browserEnv = (): NetEnv => ({
 export function connect(opts: ConnectOptions) {
   const env = opts.env ?? browserEnv();
   const tokenKey = `loom.token.${opts.code}`;
-  const pending = new Map<number, Action>();
+  const pending = new Map<number, { action: Action; run: number }>();
   let socket: WebSocket;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let attempts = 0;
   let welcomed = false;
   let stopped = false;
   let seq = 0;
+  let rev = 0;
+  /** When the whole world was last asked for; null while the copy is good. */
+  let askedAt: number | null = null;
 
   const send = (msg: ClientMsg) => {
     if (welcomed && socket.readyState === OPEN) socket.send(JSON.stringify(msg));
   };
-  const changed = () => opts.onPending?.(pending);
+  const changed = () => opts.onPending?.(new Map([...pending].map(([s, p]) => [s, p.action])));
   const forget = (match: (seq: number) => boolean) => {
     let removed = false;
     for (const key of pending.keys()) if (match(key)) removed = pending.delete(key) || removed;
@@ -92,11 +95,26 @@ export function connect(opts: ConnectOptions) {
       attempts = 0;
       env.local.setItem(tokenKey, msg.token);
       seq = Math.max(seq, msg.lastSeq);
+      rev = msg.rev;
+      askedAt = null;
       forget((s) => s <= msg.lastSeq);
-      for (const [s, action] of pending) send({ t: 'action', seq: s, action });
+      for (const [s, { action, run }] of pending) send({ t: 'action', seq: s, run, action });
       opts.onStatus('open');
-    } else if (msg.t === 'snapshot') {
+    } else if (msg.t === 'world') {
+      rev = msg.rev;
+      askedAt = null;
       forget((s) => s <= msg.ack);
+    } else if (msg.t === 'delta') {
+      forget((s) => s <= msg.ack);
+      // A missed revision leaves the copy unusable until the whole world arrives again.
+      if (askedAt !== null || msg.rev !== rev + 1) {
+        if (askedAt === null || env.now() - askedAt >= 2000) {
+          askedAt = env.now();
+          send({ t: 'resync' });
+        }
+        return;
+      }
+      rev = msg.rev;
     } else if (msg.t === 'reject') {
       forget((s) => s === msg.seq);
     } else if (msg.t === 'error') {
@@ -119,12 +137,15 @@ export function connect(opts: ConnectOptions) {
 
   return {
     /** Sends now or after the next welcome; returns the action's sequence number. */
-    act(action: Action): number {
+    act(action: Action, run: number): number {
       // Time-based so two tabs sharing one player never reuse a number.
       seq = Math.max(seq + 1, env.now());
-      pending.set(seq, action);
-      changed();
-      send({ t: 'action', seq, action });
+      // A click held through an outage would arrive as one useless burst, so it is let go.
+      if (action.t !== 'click' || welcomed) {
+        pending.set(seq, { action, run });
+        changed();
+        send({ t: 'action', seq, run, action });
+      }
       return seq;
     },
     presence(x: number, y: number, drag: number | null): void {
