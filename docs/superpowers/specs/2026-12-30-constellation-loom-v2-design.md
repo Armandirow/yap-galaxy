@@ -48,6 +48,8 @@ v1 non-goals now reversed **[Owner]:** scoreboard and prestige with permanent up
 
 ## Structures
 - A structure is a closed loop of links with no other link inside it at the moment it closes. No size limit. `N` = stars on its perimeter.
+- **[Owner]** No link remains inside a finished structure: when one forms, links within it (dead ends pointing inward, loose pieces) are removed and refunded in full. Saved rooms are cleaned the same way on load.
+- **[Owner]** Zones never look superposed: the flood is the loop itself and the creature is drawn strictly inside it.
 - Structures never overlap: a link whose middle is inside a structure is refused. A loop that would surround an existing structure is allowed as links but does not become a structure **[Builder]**.
 - Detection: when a link is added, walk the planar face on each side of it (at each star take the next link clockwise), drop dead-end spurs, keep faces with positive area.
 - **[Owner]** Bigger means more. Production: `0.1 × N^1.5` Starlight/s; ×1.5 if 2 or more players wove it **[Builder, kept from v1]**.

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { chargeRate, chargeReach, clickPower, displayStarlight, harvestValue, production } from '../../src/shared/economy.ts';
 import { clicksNeeded, distFromCentre, startStars } from '../../src/shared/map.ts';
 import { linkCost } from '../../src/shared/links.ts';
-import { advance, apply, createWorld, join, leave } from '../../src/shared/sim.ts';
+import { advance, apply, createWorld, join, leave, repair } from '../../src/shared/sim.ts';
 import type { Action, World } from '../../src/shared/types.ts';
 import { addLink, addStructure, at, id, player, unlock, world } from './fixture.ts';
 
@@ -295,5 +295,66 @@ describe('roster', () => {
     expect(w.players.p1).toBeUndefined();
     expect(w.players.p0 && w.players.new).toBeDefined();
     expect([...step.changes.players].sort()).toEqual(['new', 'p1']);
+  });
+});
+
+describe('nothing is left inside a structure', () => {
+  const ring = [id(0, 0), id(1, 0), id(2, 0), id(2, 1), id(2, 2), id(1, 2), id(0, 2), id(0, 1)];
+  const centre = id(1, 1);
+
+  /** A ring of eight stars one link short of closing, around an unlocked centre. */
+  function almost(): World {
+    const w = world();
+    unlock(w, centre, ...ring);
+    for (let i = 0; i < ring.length - 1; i++) addLink(w, ring[i]!, ring[i + 1]!, 'p2');
+    return w;
+  }
+  const close = link(ring[7]!, ring[0]!);
+  const pairs = (w: World) => Object.values(w.links).map((l) => `${l.a}-${l.b}`);
+
+  it('removes a dead end pointing inward and refunds all of it', () => {
+    const w = almost();
+    const spur = addLink(w, ring[1]!, centre, 'p2', 40);
+    const cost = linkCost(w, ring[7]!, ring[0]!);
+    const step = must(w, close);
+    expect(Object.keys(w.structures)).toHaveLength(1);
+    expect(pairs(w)).toHaveLength(8);
+    expect(w.links[spur.id]).toBeUndefined();
+    expect(w.starlight).toBe(1000 - cost + 40);
+    expect(step.changes.links.has(spur.id)).toBe(true);
+    expect(step.events).toContainEqual({ t: 'unravelled', a: spur.a, b: spur.b, by: 'p1' });
+  });
+
+  it('removes links inside that touch nothing on the loop', () => {
+    const w = world();
+    const big = [
+      id(0, 0), id(1, 0), id(2, 0), id(3, 0), id(3, 1), id(3, 2), id(3, 3), id(2, 3), id(1, 3), id(0, 3),
+      id(0, 2), id(0, 1),
+    ];
+    unlock(w, ...big);
+    for (let i = 0; i < big.length - 1; i++) addLink(w, big[i]!, big[i + 1]!);
+    const island = addLink(w, id(1, 1), id(2, 1), 'p2', 7);
+    must(w, link(big[11]!, big[0]!));
+    expect(Object.keys(w.structures)).toHaveLength(1);
+    expect(w.links[island.id]).toBeUndefined();
+  });
+
+  it('cleans a saved world that still has them', () => {
+    const w = world();
+    addStructure(w, ring);
+    const spur = addLink(w, ring[1]!, centre, 'p2', 40);
+    expect(repair(w)).toBe(true);
+    expect(w.links[spur.id]).toBeUndefined();
+    expect(w.starlight).toBe(1040);
+    expect(Object.keys(w.structures)).toHaveLength(1);
+    expect(repair(w)).toBe(false);
+  });
+
+  it('leaves links outside alone', () => {
+    const w = almost();
+    const outside = addLink(w, ring[2]!, id(3, 0), 'p2');
+    unlock(w, id(3, 0));
+    must(w, close);
+    expect(w.links[outside.id]).toBeDefined();
   });
 });

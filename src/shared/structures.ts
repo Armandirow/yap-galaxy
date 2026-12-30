@@ -1,7 +1,7 @@
 import type { Pt } from './geometry.ts';
 import { inPolygon, signedArea, structurePoints } from './links.ts';
 import { starAt } from './map.ts';
-import type { StarId, World } from './types.ts';
+import type { Link, StarId, World } from './types.ts';
 
 export interface Face { stars: StarId[]; links: number[] }
 
@@ -56,6 +56,19 @@ function loops(cycle: StarId[]): StarId[][] {
 
 const hasEdge = (loop: StarId[], u: StarId, v: StarId): boolean =>
   loop.some((star, i) => star === u && loop[(i + 1) % loop.length] === v);
+
+/** Links lying within a loop without being part of it: dead ends pointing inward and loose pieces. */
+export function linksInside(world: World, face: Face): Link[] {
+  const poly = face.stars.map((id) => starAt(world.seed, id)!);
+  const own = new Set(face.links);
+  return Object.values(world.links).filter((l) => {
+    if (own.has(l.id)) return false;
+    const a = starAt(world.seed, l.a)!;
+    const b = starAt(world.seed, l.b)!;
+    // Links cannot cross the loop, so the middle tells which side the whole of it is on.
+    return inPolygon({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, poly);
+  });
+}
 
 /** The structures closed by a link already in `world.links`. */
 export function newFaces(world: World, linkId: number): Face[] {

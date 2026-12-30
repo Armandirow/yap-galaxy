@@ -18,6 +18,7 @@
 - The server runs `.ts` with Node type stripping: relative imports end in `.ts`; no enums, namespaces or parameter properties.
 - `src/shared` is pure: no I/O, no `Date.now()`, no `Math.random()`. Time and seed are arguments.
 - Star positions and click progress use integer arithmetic only.
+- Owner amendment 2: no link stays inside a structure (removed, full refund, `repair` on load); creatures are drawn inside their loop (`scene/shape.ts`).
 - Owner amendment (stage 1): unlock clicks are a stepped exponential by distance band (3, 10, 50, then ×4, capped at 1e12). Progress is whole clicks `p` plus millionths `f`, because 1e12 clicks in millionths would not stay an exact integer.
 - The server is the only writer of state. Clients send intentions, never amounts.
 - Plain numbers; all number display through `src/shared/format.ts`. Costs stay polynomial or bounded.

@@ -1,7 +1,7 @@
 import type { WebSocket } from 'ws';
 import { starAt } from '../shared/map.ts';
 import type { ClientMsg, Delta, ServerMsg } from '../shared/protocol.ts';
-import { advance, apply, join, leave, mergeChanges, newChanges } from '../shared/sim.ts';
+import { advance, apply, join, leave, mergeChanges, newChanges, repair } from '../shared/sim.ts';
 import type { GameEvent, PlayerId, World } from '../shared/types.ts';
 import type { Db } from './db.ts';
 import { hashToken, newPlayerId, newToken } from './identity.ts';
@@ -56,6 +56,7 @@ export class Room {
       world.away = { since: world.simAt, earned: 0, unlocked: 0 };
       this.#dirty = true;
     }
+    if (repair(world)) this.#dirty = true;
   }
 
   get empty(): boolean {

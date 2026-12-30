@@ -3,7 +3,7 @@ import { chargeRate, chargeReach, clickPower, harvestValue, production } from '.
 import { dist } from './geometry.ts';
 import { linkCost, linkProblem, structurePoints } from './links.ts';
 import { clicksNeeded, starAt, starsIn, startStars } from './map.ts';
-import { newFaces } from './structures.ts';
+import { linksInside, newFaces, type Face } from './structures.ts';
 import type {
   Action, Changes, ErrorCode, GameEvent, Link, PlayerId, StarId, Structure, World,
 } from './types.ts';
@@ -170,6 +170,27 @@ function isLongGone(world: World, id: PlayerId, now: number): boolean {
   return !player || now - player.lastSeenAt >= ABSENT_MS;
 }
 
+/** Removes the links left inside a structure and pays back all they cost. */
+function clearInside(world: World, face: Face, by: PlayerId, step: Step): number {
+  const inside = linksInside(world, face);
+  for (const link of inside) {
+    delete world.links[link.id];
+    world.starlight += link.paid;
+    step.changes.links.add(link.id);
+    step.changes.meta = true;
+    step.events.push({ t: 'unravelled', a: link.a, b: link.b, by });
+  }
+  return inside.length;
+}
+
+/** Brings a world saved under older rules up to date; true when anything changed. */
+export function repair(world: World): boolean {
+  const step: Step = { events: [], changes: newChanges() };
+  let cleared = 0;
+  for (const s of Object.values(world.structures)) cleared += clearInside(world, s, '', step);
+  return cleared > 0;
+}
+
 /** Checks everything before touching the world, so a refusal changes nothing. */
 function act(world: World, action: Action, ctx: ActionContext, step: Step): ErrorCode | null {
   const { events, changes } = step;
@@ -215,6 +236,7 @@ function act(world: World, action: Action, ctx: ActionContext, step: Step): Erro
         const structure: Structure = { id: world.nextId++, ...face, weavers, target: null, buildings: [] };
         world.structures[structure.id] = structure;
         changes.structures.add(structure.id);
+        clearInside(world, face, by, step);
         events.push({ t: 'structure', id: structure.id, weavers });
       }
       retarget(world, changes);
