@@ -3,11 +3,13 @@ import { starAt } from '../shared/map.ts';
 import type { ClientMsg, Delta, ServerMsg } from '../shared/protocol.ts';
 import { advance, apply, join, leave, mergeChanges, newChanges } from '../shared/sim.ts';
 import type { GameEvent, PlayerId, World } from '../shared/types.ts';
+import type { Db } from './db.ts';
 import { hashToken, newPlayerId, newToken } from './identity.ts';
 import { TokenBucket } from './limits.ts';
 
 const MAX_CONNECTED = 6;
 const HEARTBEAT_MS = 2000;
+const SAVE_EVERY_MS = 5000;
 /** A socket holding more than this gets no more deltas until it has drained, then the whole world. */
 const BACKLOG_BYTES = 1_000_000;
 
@@ -32,7 +34,9 @@ export class Room {
   code: string;
   world: World;
   #now: () => number;
-  #tokens = new Map<string, PlayerId>();
+  #db: Db;
+  #dirty = false;
+  #savedAt: number;
   #connections = new Set<Connection>();
   #buckets = new Map<PlayerId, Buckets>();
   #changes = newChanges();
@@ -40,16 +44,40 @@ export class Room {
   #sentAt: number;
   #metaAt: number;
 
-  constructor(code: string, world: World, now: () => number) {
+  constructor(code: string, world: World, now: () => number, db: Db) {
     this.code = code;
     this.world = world;
     this.#now = now;
-    this.#sentAt = this.#metaAt = now();
+    this.#db = db;
+    this.#sentAt = this.#metaAt = this.#savedAt = now();
+    // A saved world that still lists players was cut off by a crash: they left when it was last saved.
+    if (world.connected.length > 0) {
+      world.connected = [];
+      world.away = { since: world.simAt, earned: 0, unlocked: 0 };
+      this.#dirty = true;
+    }
+  }
+
+  get empty(): boolean {
+    return this.#connections.size === 0;
+  }
+
+  save(): void {
+    this.#savedAt = this.#now();
+    if (!this.#dirty) return;
+    this.#dirty = false;
+    this.#db.save(this.code, this.world, 'null');
+  }
+
+  /** Sends everyone away and writes the room down. */
+  shutdown(): void {
+    for (const c of [...this.#connections]) this.drop(c);
+    this.save();
   }
 
   enter(ws: WebSocket, hello: Extract<ClientMsg, { t: 'hello' }>): Connection | null {
     const now = this.#now();
-    const known = hello.token ? this.#tokens.get(hashToken(hello.token)) : undefined;
+    const known = hello.token ? this.#db.findPlayer(hashToken(hello.token), this.code) : null;
     const token = known ? hello.token! : newToken();
     const playerId = known ?? newPlayerId();
     const present = this.world.connected.includes(playerId);
@@ -57,7 +85,8 @@ export class Room {
       send(ws, { t: 'error', code: 'full' });
       return null;
     }
-    if (!known) this.#tokens.set(hashToken(token), playerId);
+    if (!known) this.#db.addPlayer(hashToken(token), this.code, playerId);
+    this.#dirty = true;
 
     const joined = join(this.world, { id: playerId, name: hello.name }, now);
     mergeChanges(this.#changes, joined.changes);
@@ -108,6 +137,7 @@ export class Room {
     if ([...this.#connections].some((c) => c.playerId === playerId)) return;
     const left = leave(this.world, playerId, this.#now());
     mergeChanges(this.#changes, left.changes);
+    this.#dirty = true;
     this.#emit(left.events);
   }
 
@@ -118,10 +148,12 @@ export class Room {
       if (c.behind && c.ws.bufferedAmount === 0) this.#sendWorld(c);
     }
     const changes = this.#changes;
+    if (now - this.#savedAt >= SAVE_EVERY_MS) this.save();
     const changed = changes.meta || changes.stars.size > 0 || changes.links.size > 0 ||
       changes.structures.size > 0 || changes.players.size > 0;
     if (!changed && now - this.#sentAt < HEARTBEAT_MS) return;
     this.#changes = newChanges();
+    this.#dirty = true;
     this.#sentAt = now;
     this.#rev++;
 
@@ -155,7 +187,7 @@ export class Room {
       stars: pick(changes.stars, world.stars),
       links: pick(changes.links, world.links),
       structures: pick(changes.structures, world.structures),
-      players: Object.fromEntries([...changes.players].map((id) => [id, world.players[id]!])),
+      players: Object.fromEntries([...changes.players].map((id) => [id, world.players[id] ?? null])),
       meta,
     };
   }
@@ -180,6 +212,7 @@ export class Room {
     if (!player || msg.seq <= player.lastSeq) return;
     // Counted as processed whatever happens next, so a resend never applies twice.
     player.lastSeq = msg.seq;
+    this.#dirty = true;
     this.#changes.players.add(player.id);
 
     const click = msg.action.t === 'click';
@@ -199,6 +232,7 @@ export class Room {
       return;
     }
     mergeChanges(this.#changes, result.changes);
+    this.#dirty = true;
     this.#emit(result.events);
   }
 

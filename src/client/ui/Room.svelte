@@ -9,6 +9,7 @@
   import type { Net } from '../lib/net.ts';
   import { isReducedMotion, onSettings } from '../lib/settings.svelte.ts';
   import { Scene } from '../scene/Scene.ts';
+  import Away from './Away.svelte';
   import Settings from './Settings.svelte';
   import TopBar from './TopBar.svelte';
 
@@ -108,6 +109,10 @@
 
   {#if showSettings}
     <Settings onClose={() => (showSettings = false)} />
+  {/if}
+
+  {#if game.away && !game.fatal}
+    <Away away={game.away} onClose={() => (game.away = null)} />
   {/if}
 
   <p class="toast" role="status" aria-live="polite">{toast}</p>

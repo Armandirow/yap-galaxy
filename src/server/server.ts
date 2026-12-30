@@ -5,6 +5,7 @@ import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import { PROTOCOL_VERSION, clientMsg } from '../shared/protocol.ts';
 import { createWorld } from '../shared/sim.ts';
 import type { World } from '../shared/types.ts';
+import { openDb } from './db.ts';
 import { newRoomCode, newTeamName } from './identity.ts';
 import { bucketsBy } from './limits.ts';
 import { Room, send, type Connection } from './room.ts';
@@ -35,7 +36,23 @@ function parseJson(data: RawData): unknown {
 export async function createServer(opts: ServerOptions): Promise<GameServer> {
   const { now } = opts;
   const newRoom = opts.newRoom ?? ((at: number) => createWorld(randomInt(2 ** 31), at, newTeamName()));
+  const db = openDb(opts.dbPath ?? ':memory:', now);
+  /** Rooms with someone in them; the rest live only in the database. */
   const rooms = new Map<string, Room>();
+  function open(code: string): Room | null {
+    const running = rooms.get(code);
+    if (running) return running;
+    const world = db.load(code);
+    if (!world || world === 'broken') return null;
+    const room = new Room(code, world, now, db);
+    rooms.set(code, room);
+    return room;
+  }
+  function unload(room: Room): void {
+    if (!room.empty) return;
+    room.save();
+    rooms.delete(room.code);
+  }
   const mayCreate = bucketsBy(10 / 3600, 10, now);
   const mayHello = bucketsBy(30 / 60, 30, now);
 
@@ -46,7 +63,7 @@ export async function createServer(opts: ServerOptions): Promise<GameServer> {
         return;
       }
       const code = newRoomCode();
-      rooms.set(code, new Room(code, newRoom(now()), now));
+      db.save(code, newRoom(now()), 'null');
       res.writeHead(201, { 'content-type': 'application/json' }).end(JSON.stringify({ code }));
       return;
     }
@@ -75,7 +92,15 @@ export async function createServer(opts: ServerOptions): Promise<GameServer> {
     let seat: { room: Room; connection: Connection } | null = null;
     // Oversized or malformed frames raise here; ws closes the socket itself.
     ws.on('error', () => {});
-    ws.on('close', () => seat?.room.drop(seat.connection));
+    ws.on('close', () => {
+      if (!seat) return;
+      const { room, connection } = seat;
+      seat = null;
+      // After close() the room is already saved and gone.
+      if (rooms.get(room.code) !== room) return;
+      room.drop(connection);
+      unload(room);
+    });
     ws.on('message', (data) => {
       const raw = parseJson(data);
       const hello = raw as { t?: unknown; v?: unknown } | null | undefined;
@@ -99,7 +124,7 @@ export async function createServer(opts: ServerOptions): Promise<GameServer> {
         ws.close(1013);
         return;
       }
-      const room = rooms.get(msg.code);
+      const room = open(msg.code);
       if (!room) {
         send(ws, { t: 'error', code: 'not_found' });
         ws.close();
@@ -107,7 +132,10 @@ export async function createServer(opts: ServerOptions): Promise<GameServer> {
       }
       const connection = room.enter(ws, msg);
       if (connection) seat = { room, connection };
-      else ws.close();
+      else {
+        ws.close();
+        unload(room);
+      }
     });
   }
 
@@ -126,10 +154,13 @@ export async function createServer(opts: ServerOptions): Promise<GameServer> {
     tick,
     async close() {
       if (timer) clearInterval(timer);
+      for (const room of rooms.values()) room.shutdown();
+      rooms.clear();
       for (const ws of sockets.clients) ws.terminate();
       sockets.close();
       http.closeAllConnections();
       await new Promise<void>((resolve) => http.close(() => resolve()));
+      db.close();
     },
   };
 }

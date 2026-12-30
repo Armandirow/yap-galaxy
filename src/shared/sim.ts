@@ -14,6 +14,8 @@ export type ActionContext = { playerId: PlayerId; now: number };
 export type Away = { amount: number; unlocked: number; ms: number };
 
 const COLORS = [0, 1, 2, 3, 4, 5];
+/** Everyone who has ever played a sky, up to this many. */
+const ROSTER = 24;
 const AWAY_REPORT_MS = 60_000;
 
 export const newChanges = (): Changes => ({
@@ -266,6 +268,15 @@ export function join(world: World, p: { id: PlayerId; name: string }, now: numbe
   if (world.connected.includes(p.id)) return { ...step, away: null };
 
   const existing = world.players[p.id];
+  if (!existing && Object.keys(world.players).length >= ROSTER) {
+    const [longest] = Object.values(world.players)
+      .filter((x) => !world.connected.includes(x.id))
+      .sort((a, b) => a.lastSeenAt - b.lastSeenAt);
+    if (longest) {
+      delete world.players[longest.id];
+      step.changes.players.add(longest.id);
+    }
+  }
   const held = new Set(world.connected.map((id) => world.players[id]?.color));
   const rostered = new Set(Object.values(world.players).filter((x) => x.id !== p.id).map((x) => x.color));
   const color =

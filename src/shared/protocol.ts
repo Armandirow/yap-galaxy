@@ -10,7 +10,7 @@ export interface Delta {
   stars: Record<string, StarState | null>;
   links: Record<string, Link | null>;
   structures: Record<string, Structure | null>;
-  players: Record<string, PlayerInfo>;
+  players: Record<string, PlayerInfo | null>;
   meta: Partial<World> | null;
 }
 

@@ -281,3 +281,19 @@ describe('join and leave', () => {
     expect(w.away).toBeNull();
   });
 });
+
+describe('roster', () => {
+  it('holds 24 players, forgetting whoever has been gone longest', () => {
+    const w = createWorld(1, 0, 't');
+    for (let n = 0; n < 24; n++) {
+      join(w, { id: `p${n}`, name: 'x' }, n * 1000);
+      leave(w, `p${n}`, n * 1000 + 500);
+    }
+    join(w, { id: 'p0', name: 'x' }, 30_000);
+    const step = join(w, { id: 'new', name: 'x' }, 40_000);
+    expect(Object.keys(w.players)).toHaveLength(24);
+    expect(w.players.p1).toBeUndefined();
+    expect(w.players.p0 && w.players.new).toBeDefined();
+    expect([...step.changes.players].sort()).toEqual(['new', 'p1']);
+  });
+});

@@ -8,6 +8,7 @@ const server = await createServer({
   port: Number(process.env.PORT ?? 8788),
   now: Date.now,
   tickMs: 100,
+  dbPath: process.env.DB_PATH ?? fileURLToPath(new URL('../../data/loom.db', import.meta.url)),
   staticDir: existsSync(dist) ? dist : undefined,
   allowedOrigins: process.env.ALLOWED_ORIGINS?.split(',').map((o) => o.trim()).filter(Boolean),
 });
