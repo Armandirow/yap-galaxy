@@ -1,7 +1,7 @@
 import type { Pt } from './geometry.ts';
 import { inPolygon, signedArea, structurePoints } from './links.ts';
-import { starAt } from './map.ts';
-import type { Link, StarId, World } from './types.ts';
+import { starAt, starsIn } from './map.ts';
+import type { Link, Star, StarId, World } from './types.ts';
 
 export interface Face { stars: StarId[]; links: number[] }
 
@@ -68,6 +68,27 @@ export function linksInside(world: World, face: Face): Link[] {
     // Links cannot cross the loop, so the middle tells which side the whole of it is on.
     return inPolygon({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, poly);
   });
+}
+
+/** The stars strictly inside a loop that are still locked. */
+export function lockedStars(world: World, stars: StarId[]): Star[] {
+  const poly = stars.map((id) => starAt(world.seed, id)!);
+  const xs = poly.map((p) => p.x);
+  const ys = poly.map((p) => p.y);
+  return starsIn(world.seed, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys))
+    .filter((star) => world.stars[star.id]?.u !== 1 && inPolygon(star, poly));
+}
+
+/** How many locked stars a new link between a and b would close a structure around. */
+export function lockedInside(world: World, a: StarId, b: StarId): number {
+  const id = -1; // never used by a real link
+  world.links[id] = { id, a: Math.min(a, b), b: Math.max(a, b), by: '', paid: 0 };
+  try {
+    const inside = newFaces(world, id).flatMap((face) => lockedStars(world, face.stars).map((star) => star.id));
+    return new Set(inside).size;
+  } finally {
+    delete world.links[id];
+  }
 }
 
 /** The structures closed by a link already in `world.links`. */

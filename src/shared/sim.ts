@@ -3,7 +3,7 @@ import { chargeRate, chargeReach, clickPower, harvestValue, production } from '.
 import { dist } from './geometry.ts';
 import { linkCost, linkProblem, structurePoints } from './links.ts';
 import { clicksNeeded, starAt, starsIn, startStars } from './map.ts';
-import { linksInside, newFaces, type Face } from './structures.ts';
+import { linksInside, lockedInside, lockedStars, newFaces, type Face } from './structures.ts';
 import type {
   Action, Changes, ErrorCode, GameEvent, Link, PlayerId, StarId, Structure, World,
 } from './types.ts';
@@ -187,7 +187,16 @@ function clearInside(world: World, face: Face, by: PlayerId, step: Step): number
 export function repair(world: World): boolean {
   const step: Step = { events: [], changes: newChanges() };
   let cleared = 0;
-  for (const s of Object.values(world.structures)) cleared += clearInside(world, s, '', step);
+  for (const s of Object.values(world.structures)) {
+    cleared += clearInside(world, s, '', step);
+    // The team keeps the structure, so what it surrounds is opened for them.
+    for (const star of lockedStars(world, s.stars)) {
+      world.stars[star.id] = { p: clicksNeeded(star), f: 0, u: 1 };
+      world.runUnlocked++;
+      cleared++;
+    }
+  }
+  if (cleared > 0) recordBest(world);
   return cleared > 0;
 }
 
@@ -221,6 +230,7 @@ function act(world: World, action: Action, ctx: ActionContext, step: Step): Erro
     case 'link': {
       const problem = linkProblem(world, action.a, action.b);
       if (problem) return problem;
+      if (lockedInside(world, action.a, action.b) > 0) return 'locked_inside';
       const cost = linkCost(world, action.a, action.b);
       if (cost > world.starlight) return 'poor';
       const link: Link = {

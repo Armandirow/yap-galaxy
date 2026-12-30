@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { chargeRate, chargeReach, clickPower, displayStarlight, harvestValue, production } from '../../src/shared/economy.ts';
 import { clicksNeeded, distFromCentre, startStars } from '../../src/shared/map.ts';
 import { linkCost } from '../../src/shared/links.ts';
+import { lockedInside } from '../../src/shared/structures.ts';
 import { advance, apply, createWorld, join, leave, repair } from '../../src/shared/sim.ts';
 import type { Action, World } from '../../src/shared/types.ts';
 import { addLink, addStructure, at, id, player, unlock, world } from './fixture.ts';
@@ -331,7 +332,7 @@ describe('nothing is left inside a structure', () => {
       id(0, 0), id(1, 0), id(2, 0), id(3, 0), id(3, 1), id(3, 2), id(3, 3), id(2, 3), id(1, 3), id(0, 3),
       id(0, 2), id(0, 1),
     ];
-    unlock(w, ...big);
+    unlock(w, ...big, id(1, 1), id(2, 1), id(1, 2), id(2, 2));
     for (let i = 0; i < big.length - 1; i++) addLink(w, big[i]!, big[i + 1]!);
     const island = addLink(w, id(1, 1), id(2, 1), 'p2', 7);
     must(w, link(big[11]!, big[0]!));
@@ -356,5 +357,51 @@ describe('nothing is left inside a structure', () => {
     unlock(w, id(3, 0));
     must(w, close);
     expect(w.links[outside.id]).toBeDefined();
+  });
+});
+
+describe('a loop cannot close around locked stars', () => {
+  const big = [
+    id(0, 0), id(1, 0), id(2, 0), id(3, 0), id(3, 1), id(3, 2), id(3, 3), id(2, 3), id(1, 3), id(0, 3),
+    id(0, 2), id(0, 1),
+  ];
+  const inner = [id(1, 1), id(2, 1), id(1, 2), id(2, 2)];
+  const close = link(big[11]!, big[0]!);
+
+  function almost(): World {
+    const w = world();
+    unlock(w, ...big);
+    for (let i = 0; i < big.length - 1; i++) addLink(w, big[i]!, big[i + 1]!);
+    return w;
+  }
+
+  it('refuses the closing link, says how many, and changes nothing', () => {
+    const w = almost();
+    unlock(w, inner[0]!);
+    const before = structuredClone(w);
+    expect(lockedInside(w, big[11]!, big[0]!)).toBe(3);
+    expect(error(act(w, close))).toBe('locked_inside');
+    expect(w).toEqual(before);
+  });
+
+  it('allows it once every inner star is open', () => {
+    const w = almost();
+    unlock(w, ...inner);
+    expect(lockedInside(w, big[11]!, big[0]!)).toBe(0);
+    must(w, close);
+    expect(Object.keys(w.structures)).toHaveLength(1);
+  });
+
+  it('counts nothing for a link that closes no loop', () => {
+    expect(lockedInside(almost(), big[0]!, big[1]!)).toBe(0);
+  });
+
+  it('opens the stars inside structures saved before the rule', () => {
+    const w = world();
+    addStructure(w, big);
+    unlock(w, inner[0]!);
+    expect(repair(w)).toBe(true);
+    for (const star of inner) expect(w.stars[star]!.u).toBe(1);
+    expect(w.runUnlocked).toBe(3);
   });
 });

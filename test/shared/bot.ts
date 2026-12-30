@@ -4,7 +4,7 @@ import { dist } from '../../src/shared/geometry.ts';
 import { linkedStars, linkProblem } from '../../src/shared/links.ts';
 import { clicksNeeded, distFromCentre, starAt, starsIn } from '../../src/shared/map.ts';
 import { apply, createWorld, join } from '../../src/shared/sim.ts';
-import { newFaces } from '../../src/shared/structures.ts';
+import { lockedInside, newFaces } from '../../src/shared/structures.ts';
 import type { Action, StarId, World } from '../../src/shared/types.ts';
 
 export interface BotRun {
@@ -56,6 +56,7 @@ function bestLink(world: World, hopeless: Set<string>): Action | null {
         if (problem !== 'too_long') hopeless.add(`${a}:${b}`);
         continue;
       }
+      if (lockedInside(world, a, b) > 0) continue;
       if (linked.has(b)) {
         const id = -1;
         world.links[id] = { id, a: Math.min(a, b), b: Math.max(a, b), by: 'bot', paid: 0 };

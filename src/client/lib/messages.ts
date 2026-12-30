@@ -12,6 +12,7 @@ export const ERROR_TEXT: Record<ErrorCode | 'rate_limited', string> = {
   blocked: 'A star is in the way',
   crosses: 'Would cross a link',
   inside: 'That space is already a structure',
+  locked_inside: 'Open every star inside first',
   poor: 'Not enough Starlight',
   not_yours: 'Only its weaver can unravel that',
   no_structure: 'That structure is gone',

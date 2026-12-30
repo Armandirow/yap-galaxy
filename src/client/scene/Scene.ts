@@ -4,6 +4,7 @@ import { formatNumber } from '../../shared/format.ts';
 import { dist } from '../../shared/geometry.ts';
 import { linkCost, linkProblem, linkedStars } from '../../shared/links.ts';
 import { starAt, starsIn } from '../../shared/map.ts';
+import { lockedInside } from '../../shared/structures.ts';
 import { rng } from '../../shared/rng.ts';
 import type { Action, GameEvent, PlayerId, StarId, World } from '../../shared/types.ts';
 import { ERROR_TEXT } from '../lib/messages.ts';
@@ -451,6 +452,10 @@ export class Scene {
     const world = this.#data!;
     const code = linkProblem(world, a, b);
     if (code) return { problem: ERROR_TEXT[code], price: '' };
+    const locked = lockedInside(world, a, b);
+    if (locked > 0) {
+      return { problem: `${locked} ${locked === 1 ? 'star inside is' : 'stars inside are'} still locked`, price: '' };
+    }
     const cost = linkCost(world, a, b);
     const price = cost === 0 ? 'free' : formatNumber(Math.ceil(cost));
     return { problem: this.#opts.starlight() < cost ? `${ERROR_TEXT.poor} · ${price}` : null, price };
@@ -558,7 +563,8 @@ export class Scene {
     const funds = this.#opts.starlight();
     return new Set(
       starsIn(world.seed, at.x - reach, at.y - reach, at.x + reach, at.y + reach)
-        .filter((s) => linkProblem(world, from, s.id) === null && linkCost(world, from, s.id) <= funds)
+        .filter((s) => linkProblem(world, from, s.id) === null && linkCost(world, from, s.id) <= funds &&
+          lockedInside(world, from, s.id) === 0)
         .map((s) => s.id),
     );
   }
