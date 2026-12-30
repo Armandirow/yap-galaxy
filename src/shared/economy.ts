@@ -22,14 +22,47 @@ function boost(world: World, s: Structure): number {
   return total;
 }
 
+const size = (stars: number): number => (stars - 2) ** 2;
+
+/**
+ * What each structure keeps of its size bonus. Loops that share stars count those stars twice, so a
+ * group of them is scaled down to what one loop around all its stars would make, never more.
+ */
+export function shares(world: World): Map<number, number> {
+  const all = Object.values(world.structures);
+  const parent = new Map<number, number>(all.map((s) => [s.id, s.id]));
+  const root = (id: number): number => {
+    let at = id;
+    while (parent.get(at) !== at) {
+      parent.set(at, parent.get(parent.get(at)!)!);
+      at = parent.get(at)!;
+    }
+    return at;
+  };
+  const owner = new Map<number, number>();
+  for (const s of all) {
+    for (const star of s.stars) {
+      const other = owner.get(star);
+      if (other === undefined) owner.set(star, s.id);
+      else parent.set(root(s.id), root(other));
+    }
+  }
+  const stars = new Map<number, number>();
+  for (const id of owner.values()) stars.set(root(id), (stars.get(root(id)) ?? 0) + 1);
+  const sizes = new Map<number, number>();
+  for (const s of all) sizes.set(root(s.id), (sizes.get(root(s.id)) ?? 0) + size(s.stars.length));
+  return new Map(all.map((s) => [s.id, Math.min(1, size(stars.get(root(s.id))!) / sizes.get(root(s.id))!)]));
+}
+
 /** Starlight per second. */
-export function structureRate(world: World, s: Structure): number {
-  return PRODUCTION * (s.stars.length - 2) ** 2 * (s.weavers >= 2 ? 1.5 : 1) * (1 + 0.25 * world.upgrades.yield) *
+export function structureRate(world: World, s: Structure, kept = shares(world)): number {
+  return PRODUCTION * size(s.stars.length) * (kept.get(s.id) ?? 1) * (s.weavers >= 2 ? 1.5 : 1) * (1 + 0.25 * world.upgrades.yield) *
     (1 + 0.5 * sum(levels(s, 'prism'))) * (1 + BOOST_STEP * boost(world, s));
 }
 
 export function production(world: World): number {
-  return sum(Object.values(world.structures).map((s) => structureRate(world, s)));
+  const kept = shares(world);
+  return sum(Object.values(world.structures).map((s) => structureRate(world, s, kept)));
 }
 
 /** What the pool shows at a moment after the last simulation step. */

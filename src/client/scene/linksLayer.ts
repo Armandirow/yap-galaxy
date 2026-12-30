@@ -4,6 +4,8 @@ import type { Link, Star, World } from '../../shared/types.ts';
 import { PLAYER_COLORS, PLAYER_DASHES } from '../lib/players.ts';
 import type { Rect } from './camera.ts';
 
+const MAX_DASHED = 4000;
+
 export interface Segment { x: number; y: number }
 
 /** Strokes the part of a-b up to `progress`, following a dash pattern. */
@@ -15,7 +17,8 @@ export function dashedLine(
   if (length === 0) return;
   const end = length * progress;
   const at = (d: number) => [a.x + ((b.x - a.x) * d) / length, a.y + ((b.y - a.y) * d) / length] as const;
-  if (pattern.length === 0) {
+  // Dashing costs a step per piece, so a line far longer than any link is drawn solid.
+  if (pattern.length === 0 || length > MAX_DASHED) {
     g.moveTo(a.x, a.y).lineTo(...at(end));
   } else {
     for (let d = 0, i = 0; d < end; i++) {

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CELL, GRID } from './balance.ts';
 import type {
   Action, ErrorCode, GameEvent, Link, PlayerId, PlayerInfo, StarId, StarState, Structure, World,
 } from './types.ts';
@@ -53,6 +54,7 @@ export function applyDelta(world: World, delta: Delta): void {
 }
 
 const index = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const coordinate = z.number().min(-GRID * CELL).max(GRID * CELL);
 const building = z.enum(['pulsar', 'prism', 'spindle', 'booster']);
 const upgrade = z.enum(['click', 'auto', 'yield', 'reach', 'start']);
 
@@ -78,7 +80,7 @@ export const clientMsg: z.ZodType<ClientMsg> = z.discriminatedUnion('t', [
   }),
   z.object({ t: z.literal('action'), seq: index, run: index, action }),
   z.object({ t: z.literal('resync') }),
-  z.object({ t: z.literal('presence'), x: z.number(), y: z.number(), drag: index.nullable() }),
+  z.object({ t: z.literal('presence'), x: coordinate, y: coordinate, drag: index.nullable() }),
   z.object({ t: z.literal('ping'), star: index }),
   z.object({ t: z.literal('emote'), emote: z.number().int().min(0).max(5) }),
 ]);

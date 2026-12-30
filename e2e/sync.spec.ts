@@ -74,4 +74,10 @@ test('a phone links by tapping, after seeing the price', async ({ browser }) => 
   expect(Object.keys((await world(guest))!.links)).toHaveLength(0);
   await guest.getByRole('button', { name: 'Link · free' }).tap();
   await expect.poll(async () => Object.keys((await world(host))!.links).length).toBe(1);
+
+  // Tapping the link offers to take it back.
+  const [from, end] = [await starAt(guest, a), await starAt(guest, b)];
+  await guest.touchscreen.tap((from.x + end.x) / 2, (from.y + end.y) / 2);
+  await guest.getByRole('button', { name: /^Unravel/ }).tap();
+  await expect.poll(async () => Object.keys((await world(host))!.links).length).toBe(0);
 });

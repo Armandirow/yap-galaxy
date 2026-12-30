@@ -120,6 +120,24 @@ describe('click generator', () => {
   });
 });
 
+describe('a huge sky left overnight', () => {
+  it('does not stall the server', () => {
+    const w = world({ starlight: 0 });
+    w.upgrades.auto = 10;
+    for (let i = -36; i < 36; i += 3) {
+      for (let j = -36; j < 36; j += 3) {
+        const s = addStructure(w, [id(i, j), id(i + 1, j), id(i, j + 1)]);
+        s.buildings.push({ kind: 'pulsar', level: 20, spent: 0 });
+      }
+    }
+    leave(w, 'p1', 0);
+    leave(w, 'p2', 0);
+    const started = performance.now();
+    advance(w, 8 * HOUR);
+    expect(performance.now() - started).toBeLessThan(5000);
+  }, 60_000);
+});
+
 describe('booster and prism', () => {
   it('raises the output of neighbours that share a star, not its own', () => {
     const w = world({ starlight: 1e6 });

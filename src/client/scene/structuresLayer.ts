@@ -1,7 +1,7 @@
 import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js';
 import { PULSE_MS } from '../../shared/balance.ts';
 import { hasGenerator, slotsOf } from '../../shared/buildings.ts';
-import { structureRate } from '../../shared/economy.ts';
+import { shares, structureRate } from '../../shared/economy.ts';
 import { formatNumber } from '../../shared/format.ts';
 import { starAt } from '../../shared/map.ts';
 import type { BuildingKind, StarId, Structure, World } from '../../shared/types.ts';
@@ -54,6 +54,7 @@ export class StructuresLayer {
       this.#creatures.delete(id);
     }
     let added = 0;
+    const kept = shares(world);
     for (const s of Object.values(world.structures)) {
       let creature = this.#creatures.get(s.id);
       if (!creature) {
@@ -63,7 +64,7 @@ export class StructuresLayer {
       creature.target = s.target === null || !hasGenerator(s) ? null : starAt(world.seed, s.target);
       creature.slots = Array.from({ length: slotsOf(s.stars.length) }, (_, i) => s.buildings[i]?.kind ?? null);
       creature.still = false;
-      const label = `+${formatNumber(structureRate(world, s), 1)}/s`;
+      const label = `+${formatNumber(structureRate(world, s, kept), 1)}/s`;
       if (creature.label.text !== label) creature.label.text = label;
     }
     return added;

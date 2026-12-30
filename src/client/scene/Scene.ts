@@ -5,11 +5,12 @@ import { dist } from '../../shared/geometry.ts';
 import { inPolygon, linkCost, linkProblem, linkedStars, structurePoints } from '../../shared/links.ts';
 import { starAt, starsIn } from '../../shared/map.ts';
 import { lockedInside } from '../../shared/structures.ts';
+import { canUnravel } from '../../shared/sim.ts';
 import { rng } from '../../shared/rng.ts';
 import type { Action, GameEvent, PlayerId, StarId, World } from '../../shared/types.ts';
 import { ERROR_TEXT } from '../lib/messages.ts';
 import { PLAYER_COLORS, shapePoints } from '../lib/players.ts';
-import { edgeArrow, frame, pan, toScreen, toWorld, visibleRect, zoomAt, type Camera, type Point } from './camera.ts';
+import { edgeArrow, frame, pan, toSegment, toScreen, toWorld, visibleRect, zoomAt, type Camera, type Point } from './camera.ts';
 import { neighbour, type Arrow } from './keyboard.ts';
 import { idle, step, type Gesture, type GestureOut, type PointerIn } from './gesture.ts';
 import { LinksLayer } from './linksLayer.ts';
@@ -41,6 +42,7 @@ export interface SceneOptions {
 const HIT_PX = 22;
 const PRESENCE_EVERY_MS = 1000 / 12;
 const HANDLE_MS = 4000;
+const LINK_HIT_PX = 14;
 const PING_MS = 4000;
 /** How far past the screen edge stars are kept ready. */
 const MARGIN = CELL;
@@ -78,6 +80,8 @@ export class Scene {
   #proposal: StarId | null = null;
   #handle: HTMLButtonElement;
   #handleFor: { star: StarId; until: number } | null = null;
+  /** A tapped link, offered for unravelling. */
+  #cut: { link: number; until: number } | null = null;
   #hint: HTMLDivElement;
   #hintUntil = 0;
   #pendingLinks: [StarId, StarId][] = [];
@@ -154,6 +158,7 @@ export class Scene {
       for (const ping of this.#pings.splice(0)) ping.ring.destroy();
       this.#cancelLink();
       this.#handleFor = null;
+      this.#cut = null;
       this.#focus = null;
       this.centre();
     }
@@ -314,6 +319,29 @@ export class Scene {
       y: points.reduce((sum, p) => sum + p.y, 0) / points.length,
     };
     this.#camera = { ...this.#camera, zoom, x: centre.x, y: centre.y + (view.w <= 560 ? view.h * 0.22 / zoom : 0) };
+  }
+
+  /** The link drawn under a point of the screen. */
+  #linkAt(screen: Point): number | null {
+    const world = this.#data!;
+    let best: number | null = null;
+    let closest = LINK_HIT_PX;
+    for (const link of Object.values(world.links)) {
+      const d = toSegment(screen, toScreen(this.#camera, this.#starPos(link.a)!),
+        toScreen(this.#camera, this.#starPos(link.b)!));
+      if (d <= closest) [best, closest] = [link.id, d];
+    }
+    return best;
+  }
+
+  #offerCut(id: number, screen: Point): void {
+    const world = this.#data!;
+    const link = world.links[id]!;
+    if (!canUnravel(world, link, this.#me, this.#opts.now())) {
+      this.#say(ERROR_TEXT.not_yours, screen);
+      return;
+    }
+    this.#cut = { link: id, until: this.#time + HANDLE_MS };
   }
 
   /** The smallest structure around a point of the screen. */
@@ -542,6 +570,11 @@ export class Scene {
         this.#confirmLink();
         return;
       }
+      if (this.#cut) {
+        this.#opts.onAction({ t: 'unravel', link: this.#cut.link });
+        this.#cut = null;
+        return;
+      }
       if (!this.#handleFor) return;
       this.#linkFrom = this.#handleFor.star;
       this.#handleFor = null;
@@ -568,7 +601,12 @@ export class Scene {
         return;
       case 'tapEmpty':
         // While a link is being made, a tap elsewhere only drops it.
-        if (this.#linkFrom === null && this.#data && ev.t !== 'tick') this.#opts.onPick(this.#structureAt(ev));
+        this.#cut = null;
+        if (this.#linkFrom === null && this.#data && ev.t !== 'tick') {
+          const link = this.#linkAt(ev);
+          if (link === null) this.#opts.onPick(this.#structureAt(ev));
+          else this.#offerCut(link, ev);
+        }
         this.#handleFor = null;
         this.#cancelLink();
         return;
@@ -598,6 +636,7 @@ export class Scene {
   }
 
   #tap(star: StarId): void {
+    this.#cut = null;
     if (this.#pinging) {
       this.#pinging = false;
       this.#opts.onPing(star);
@@ -828,7 +867,24 @@ export class Scene {
       .stroke({ width: 3 / this.#camera.zoom, color, alpha: problem ? 0.6 : 0.9 });
   }
 
+  /** The button over a tapped link: what comes back, and whether a loop goes with it. */
+  #placeCut(): boolean {
+    const world = this.#data;
+    if (this.#cut && (this.#time > this.#cut.until || !world?.links[this.#cut.link])) this.#cut = null;
+    if (!this.#cut || !world) return false;
+    const link = world.links[this.#cut.link]!;
+    const loop = Object.values(world.structures).some((s) => s.links.includes(link.id));
+    const text = `Unravel · +${formatNumber(link.paid / 2)}${loop ? ' · breaks a loop' : ''}`;
+    if (this.#handle.textContent !== text) this.#handle.textContent = text;
+    this.#handle.hidden = false;
+    const a = toScreen(this.#camera, this.#starPos(link.a)!);
+    const b = toScreen(this.#camera, this.#starPos(link.b)!);
+    this.#place(this.#handle, (a.x + b.x) / 2, (a.y + b.y) / 2 - 34);
+    return true;
+  }
+
   #placeHandle(): void {
+    if (this.#proposal === null && this.#placeCut()) return;
     if (this.#handleFor && this.#time > this.#handleFor.until) this.#handleFor = null;
     const star = this.#proposal ?? this.#handleFor?.star ?? null;
     this.#handle.hidden = star === null;

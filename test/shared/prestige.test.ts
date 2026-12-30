@@ -58,6 +58,21 @@ describe('rebirth', () => {
   });
 });
 
+describe('who played a run', () => {
+  it('does not count whoever only ended the last one', () => {
+    const w = played(200);
+    act(w, { t: 'prestige' });
+    expect(w.runPlayers).toEqual([]);
+  });
+
+  it('stops counting at a hundred', () => {
+    const w = played(10);
+    w.runPlayers = Array.from({ length: 100 }, (_, i) => `x${i}`);
+    act(w, { t: 'name', name: 'Still us' });
+    expect(w.runPlayers).toHaveLength(100);
+  });
+});
+
 describe('upgrades', () => {
   it('cost one more stellar each level and stop at the top', () => {
     const w = played(0);

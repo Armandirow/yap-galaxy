@@ -67,8 +67,13 @@ export class Room {
   save(): void {
     this.#savedAt = this.#now();
     if (!this.#dirty) return;
-    this.#dirty = false;
-    this.#db.save(this.code, this.world, JSON.stringify(boardRow(this.world)));
+    try {
+      this.#db.save(this.code, this.world, JSON.stringify(boardRow(this.world)));
+      this.#dirty = false;
+    } catch (error) {
+      // A full disk or a long lock must not stop every room; the next round tries again.
+      console.error(`room ${this.code} could not be saved:`, (error as Error).message);
+    }
   }
 
   /** Sends everyone away and writes the room down. */
@@ -119,8 +124,9 @@ export class Room {
         if (!buckets.presence.take()) return;
         from.x = msg.x;
         from.y = msg.y;
-        from.drag = msg.drag;
-        this.#relay(from.playerId, { t: 'presence', playerId: from.playerId, x: msg.x, y: msg.y, drag: msg.drag });
+        // A line can only start from an open star.
+        from.drag = msg.drag !== null && this.world.stars[msg.drag]?.u === 1 ? msg.drag : null;
+        this.#relay(from.playerId, { t: 'presence', playerId: from.playerId, x: msg.x, y: msg.y, drag: from.drag });
         return;
       case 'ping':
         if (!starAt(this.world.seed, msg.star) || !buckets.social.take()) return;

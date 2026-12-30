@@ -49,3 +49,11 @@ export function edgeArrow(point: { x: number; y: number }, view: Size, inset: nu
   const scale = Math.min((centre.x - inset) / Math.abs(dx || 1e-9), (centre.y - inset) / Math.abs(dy || 1e-9));
   return { x: centre.x + dx * scale, y: centre.y + dy * scale, angle: Math.atan2(dy, dx) };
 }
+
+/** Distance on screen from a point to the line between two others. */
+export function toSegment(p: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(p.x - a.x - dx * t, p.y - a.y - dy * t);
+}

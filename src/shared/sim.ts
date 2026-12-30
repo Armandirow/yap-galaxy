@@ -19,6 +19,8 @@ export type Away = { amount: number; unlocked: number; ms: number };
 const COLORS = [0, 1, 2, 3, 4, 5];
 /** Everyone who has ever played a sky, up to this many. */
 const ROSTER = 24;
+/** Where the count of who played a run stops, so the list stays small on the wire. */
+const ROSTER_RUN = 100;
 const AWAY_REPORT_MS = 60_000;
 
 export const newChanges = (): Changes => ({
@@ -105,10 +107,12 @@ export function advance(world: World, now: number): Step {
   return { events, changes };
 }
 
-function isLongGone(world: World, id: PlayerId, now: number): boolean {
-  if (world.connected.includes(id)) return false;
-  const player = world.players[id];
-  return !player || now - player.lastSeenAt >= ABSENT_MS;
+/** Its weaver can take a link back; so can anyone once the weaver has been away for long. */
+export function canUnravel(world: World, link: Link, by: PlayerId, now: number): boolean {
+  if (link.by === by) return true;
+  if (world.connected.includes(link.by)) return false;
+  const weaver = world.players[link.by];
+  return !weaver || now - weaver.lastSeenAt >= ABSENT_MS;
 }
 
 /** Removes the links left inside a structure and pays back all they cost. */
@@ -192,7 +196,7 @@ function act(world: World, action: Action, ctx: ActionContext, step: Step): Erro
     case 'unravel': {
       const link = world.links[action.link];
       if (!link) return 'no_link';
-      if (link.by !== by && !isLongGone(world, link.by, ctx.now)) return 'not_yours';
+      if (!canUnravel(world, link, by, ctx.now)) return 'not_yours';
       delete world.links[link.id];
       world.starlight += 0.5 * link.paid;
       changes.links.add(link.id);
@@ -278,7 +282,8 @@ export function apply(world: World, action: Action, ctx: ActionContext): ApplyRe
   const step = advance(world, ctx.now);
   const error = act(world, action, ctx, step);
   if (error) return { ok: false, error };
-  if (!world.runPlayers.includes(ctx.playerId)) {
+  // Ending a run is not playing the new one.
+  if (action.t !== 'prestige' && world.runPlayers.length < ROSTER_RUN && !world.runPlayers.includes(ctx.playerId)) {
     world.runPlayers.push(ctx.playerId);
     step.changes.meta = true;
   }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { structureRate } from '../../src/shared/economy.ts';
+import { production, structureRate } from '../../src/shared/economy.ts';
 import type { Structure } from '../../src/shared/types.ts';
 import { world } from './fixture.ts';
 
@@ -24,5 +24,31 @@ describe('what size pays', () => {
     for (let stars = 4; stars <= 60; stars++) {
       for (let edge = 3; edge <= stars; edge++) expect((2 * stars - edge - 2) * rate(3)).toBeLessThan(rate(stars));
     }
+  });
+});
+
+describe('loops that share stars', () => {
+  const loop = (w: ReturnType<typeof world>, from: number, size: number) => {
+    const id = w.nextId++;
+    w.structures[id] = {
+      id, stars: Array.from({ length: size }, (_, i) => from + i), links: [], weavers: 1, target: null, buildings: [],
+    };
+    return w.structures[id]!;
+  };
+
+  it('never earn more together than one loop of all their stars', () => {
+    for (const [size, shared] of [[30, 20], [60, 20], [80, 20], [50, 40]] as const) {
+      const w = world();
+      loop(w, 0, size);
+      loop(w, size - shared, size);
+      expect(production(w)).toBeLessThanOrEqual(rate(2 * size - shared) + 1e-9);
+    }
+  });
+
+  it('keep their full output while that stays below it', () => {
+    const w = world();
+    loop(w, 0, 3);
+    loop(w, 1, 3);
+    expect(production(w)).toBeCloseTo(2 * rate(3));
   });
 });

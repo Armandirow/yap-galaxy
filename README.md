@@ -49,7 +49,8 @@ backup command; with the server running, `loom.db` alone misses what is still in
 ## Playing
 
 Tap a locked star to open it (hold to repeat). Drag between open stars, or tap one and press Link, to weave. Tap inside
-a loop, or press Build, for buildings. Right click or Ping points a star out to the team. Keyboard: arrows move between
+a loop, or press Build, for buildings. Tap a link to unravel it
+(half its cost comes back, and buildings in a broken loop are refunded). Right click or Ping points a star out to the team. Keyboard: arrows move between
 stars, Space clicks, Enter links, Escape cancels, C centres.
 
 No accounts: anyone with a room's link can play in it, and the scoreboard is a friendly one.

@@ -10,7 +10,7 @@ export type TestServer = Awaited<ReturnType<typeof startTestServer>>;
 export type TestClient = ReturnType<typeof wrap>;
 
 export async function startTestServer(opts: {
-  newRoom?: (now: number) => World; dbPath?: string; allowedOrigins?: string[]; staticDir?: string; start?: number;
+  newRoom?: (now: number) => World; dbPath?: string; allowedOrigins?: string[]; staticDir?: string; start?: number; helloMs?: number;
 } = {}) {
   let time = opts.start ?? 0;
   const clock = { now: () => time, step: (ms: number) => void (time += ms) };

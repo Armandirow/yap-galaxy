@@ -57,6 +57,8 @@ v1 non-goals now reversed **[Owner]:** scoreboard and prestige with permanent up
 - **[Owner]** A structure never clicks by itself and never links. Only the click generator building clicks automatically (after stage 1).
 - Removing a perimeter link dissolves the structure and refunds its buildings in full **[Builder]**. Remaining loops are not re-formed until a new link closes one.
 
+**[Builder]** Loops that share stars count them twice in `(N − 2)²`, so a connected group of loops is scaled down to what one loop around all its stars would make whenever it would exceed that.
+
 ## Buildings (stage 2)
 Slots: `min(5, floor(N/3))`. Anyone builds. Level L costs `base × 3^(L−1)`. Demolish refunds half; dissolving refunds all. Repeats allowed. **[Builder]** A Build button shows how many slots are free; a tap inside a structure opens its panel, and each slot is drawn inside the creature.
 | Building | base | levels | effect |
