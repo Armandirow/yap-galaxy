@@ -23,3 +23,5 @@ export function shapePoints(index: number, radius: number): number[] {
     default: return polygon(20, 0);
   }
 }
+
+export const EMOTES = ['✨', '👏', '❤️', '😮', '👀', '🎉'];

@@ -9,7 +9,7 @@ import { rng } from '../../shared/rng.ts';
 import type { Action, GameEvent, PlayerId, StarId, World } from '../../shared/types.ts';
 import { ERROR_TEXT } from '../lib/messages.ts';
 import { PLAYER_COLORS, shapePoints } from '../lib/players.ts';
-import { frame, pan, toScreen, toWorld, visibleRect, zoomAt, type Camera, type Point } from './camera.ts';
+import { edgeArrow, frame, pan, toScreen, toWorld, visibleRect, zoomAt, type Camera, type Point } from './camera.ts';
 import { idle, step, type Gesture, type GestureOut, type PointerIn } from './gesture.ts';
 import { LinksLayer } from './linksLayer.ts';
 import { Particles } from './particles.ts';
@@ -29,6 +29,8 @@ export interface SceneOptions {
   starlight(): number;
   /** The server's clock, so generator pulses are shown when they happen. */
   now(): number;
+  /** A star was chosen to point out to the team. */
+  onPing(star: StarId): void;
   /** A tap inside a structure, or on nothing. */
   onPick(structure: number | null): void;
   /** Length of the line being drawn, or null when there is none. */
@@ -38,6 +40,7 @@ export interface SceneOptions {
 const HIT_PX = 22;
 const PRESENCE_EVERY_MS = 1000 / 12;
 const HANDLE_MS = 4000;
+const PING_MS = 4000;
 /** How far past the screen edge stars are kept ready. */
 const MARGIN = CELL;
 
@@ -60,6 +63,9 @@ export class Scene {
   #ghost = new Graphics();
   #presence: PresenceLayer;
   #particles: Particles;
+  #arrows = new Graphics();
+  #pings: { star: StarId; color: number; age: number; ring: Graphics }[] = [];
+  #pinging = false;
   #gesture: Gesture = idle;
   #pointers = new Map<number, Point>();
   #drawing: { from: StarId; at: Point } | null = null;
@@ -107,7 +113,7 @@ export class Scene {
     this.#particles = new Particles(glow, opts.lowPower ? 200 : 600);
     this.#paintNebula();
     this.#world.addChild(this.#structures.container, this.#links.container, this.#structures.labels, this.#ghost, this.#stars.container, this.#presence.container);
-    app.stage.addChild(this.#nebula, this.#world, this.#particles.container, this.#overlay);
+    app.stage.addChild(this.#nebula, this.#world, this.#particles.container, this.#overlay, this.#arrows);
     host.appendChild(app.canvas);
 
     this.#handle = document.createElement('button');
@@ -136,6 +142,7 @@ export class Scene {
       this.#links.clear();
       this.#structures.clear();
       this.#presence.clear();
+      for (const ping of this.#pings.splice(0)) ping.ring.destroy();
       this.#cancelLink();
       this.#handleFor = null;
       this.centre();
@@ -155,6 +162,55 @@ export class Scene {
 
   centre(): void {
     this.#camera = frame(this.#viewSize());
+  }
+
+  /** The next star tapped is pointed out to the team instead of clicked. */
+  setPinging(on: boolean): void {
+    this.#pinging = on;
+  }
+
+  /** Rings a star in a weaver's colour for a few seconds. */
+  ping(star: StarId, playerId: PlayerId): void {
+    const at = this.#starPos(star);
+    if (!at) return;
+    const ring = new Graphics();
+    ring.position.set(at.x, at.y);
+    this.#world.addChild(ring);
+    this.#pings.push({ star, color: this.#data?.players[playerId]?.color ?? 0, age: 0, ring });
+  }
+
+  #updatePings(dt: number): void {
+    const calm = this.#opts.reducedMotion;
+    for (let i = this.#pings.length - 1; i >= 0; i--) {
+      const ping = this.#pings[i]!;
+      ping.age += dt;
+      if (ping.age > PING_MS) {
+        ping.ring.destroy();
+        this.#pings.splice(i, 1);
+        continue;
+      }
+      const beat = calm ? 0.5 : (ping.age % 900) / 900;
+      ping.ring.clear().circle(0, 0, (16 + 30 * beat) / this.#camera.zoom)
+        .stroke({ width: 3 / this.#camera.zoom, color: PLAYER_COLORS[ping.color]!, alpha: 1 - beat * 0.8 });
+    }
+  }
+
+  /** Points from the screen edge to pings and teammates that are out of view. */
+  #drawArrows(): void {
+    this.#arrows.clear();
+    const marks = [
+      ...this.#pings.map((p) => ({ ...this.#starPos(p.star)!, color: p.color, size: 14 })),
+      ...this.#presence.positions().map((p) => ({ ...p, size: 9 })),
+    ];
+    for (const mark of marks) {
+      const arrow = edgeArrow(toScreen(this.#camera, mark), this.#camera.view, 22);
+      if (!arrow) continue;
+      const corner = (turn: number, r: number) => [
+        arrow.x + Math.cos(arrow.angle + turn) * r, arrow.y + Math.sin(arrow.angle + turn) * r,
+      ];
+      this.#arrows.poly([...corner(0, mark.size), ...corner(2.5, mark.size), ...corner(-2.5, mark.size)])
+        .fill({ color: PLAYER_COLORS[mark.color]! });
+    }
   }
 
   /** Brings a structure into view, above the panel on a narrow screen. */
@@ -362,7 +418,13 @@ export class Scene {
       e.preventDefault();
       this.#camera = zoomAt(this.#camera, point(e), Math.exp(-e.deltaY * 0.0015));
     }, { signal, passive: false });
-    canvas.addEventListener('contextmenu', (e) => e.preventDefault(), { signal });
+    canvas.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      // Right click points a star out; a long press on a touch screen is for repeating clicks.
+      if ((e as PointerEvent).pointerType === 'touch' || !this.#data) return;
+      const star = this.#starAt(point(e));
+      if (star !== null) this.#opts.onPing(star);
+    }, { signal });
 
     const interrupt = () => {
       for (const [id, p] of [...this.#pointers]) {
@@ -444,6 +506,11 @@ export class Scene {
   }
 
   #tap(star: StarId): void {
+    if (this.#pinging) {
+      this.#pinging = false;
+      this.#opts.onPing(star);
+      return;
+    }
     if (this.#linkFrom !== null) {
       // The first tap shows the price; a second one on the same star, or the button, weaves.
       if (star === this.#linkFrom) this.#cancelLink();
@@ -687,7 +754,7 @@ export class Scene {
     this.#time += dt;
     const calm = this.#opts.reducedMotion;
     // While a link waits for its second star a long press is still a tap, so nothing repeats.
-    if (this.#gesture.kind === 'press' && this.#linkFrom === null) this.#run({ t: 'tick', now: performance.now() });
+    if (this.#gesture.kind === 'press' && this.#linkFrom === null && !this.#pinging) this.#run({ t: 'tick', now: performance.now() });
 
     this.#nudge = Math.max(0, this.#nudge - dt / 600);
     const zoom = this.#camera.zoom * (1 + Math.sin(this.#nudge * Math.PI) * 0.03);
@@ -706,6 +773,8 @@ export class Scene {
     this.#links.update(this.#time, dt, rect, calm, !this.#opts.lowPower);
     this.#presence.update(dt, this.#camera.zoom, (id) => this.#starPos(id));
     this.#particles.update(dt);
+    this.#updatePings(dt);
+    this.#drawArrows();
     this.#drawOwnGhost();
     this.#placeHandle();
     if (this.#time > this.#hintUntil) this.#hint.hidden = true;

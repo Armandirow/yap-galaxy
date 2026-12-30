@@ -75,6 +75,11 @@ export class PresenceLayer {
     }
   }
 
+  /** Where each teammate currently is, in world units. */
+  positions(): { x: number; y: number; color: number }[] {
+    return [...this.#remotes.values()].map(({ x, y, color }) => ({ x, y, color }));
+  }
+
   clear(): void {
     for (const id of [...this.#remotes.keys()]) this.#remove(id);
   }

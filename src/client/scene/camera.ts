@@ -39,3 +39,13 @@ export function visibleRect(cam: Camera, margin: number): Rect {
   const b = toWorld(cam, { x: cam.view.w, y: cam.view.h });
   return { x0: a.x - margin, y0: a.y - margin, x1: b.x + margin, y1: b.y + margin };
 }
+
+/** Where an arrow to an off-screen point sits on the edge of the view; null when the point is on screen. */
+export function edgeArrow(point: { x: number; y: number }, view: Size, inset: number): { x: number; y: number; angle: number } | null {
+  if (point.x >= 0 && point.x <= view.w && point.y >= 0 && point.y <= view.h) return null;
+  const centre = { x: view.w / 2, y: view.h / 2 };
+  const dx = point.x - centre.x;
+  const dy = point.y - centre.y;
+  const scale = Math.min((centre.x - inset) / Math.abs(dx || 1e-9), (centre.y - inset) / Math.abs(dy || 1e-9));
+  return { x: centre.x + dx * scale, y: centre.y + dy * scale, angle: Math.atan2(dy, dx) };
+}

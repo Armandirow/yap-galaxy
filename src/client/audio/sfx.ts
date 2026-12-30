@@ -89,3 +89,8 @@ export function play(e: GameEvent, ctx: PlayContext): void {
     }
   }
 }
+
+/** A short call for attention from a teammate. */
+export function chirp(pan: number): void {
+  [880, 1318.5].forEach((freq, i) => bell({ freq, delay: i * 0.09, gain: 0.09, length: 0.4, pan, to: 'teammate' }));
+}

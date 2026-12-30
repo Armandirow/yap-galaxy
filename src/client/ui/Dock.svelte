@@ -5,10 +5,11 @@
   import type { Action, UpgradeId } from '../../shared/types.ts';
   import { game } from '../lib/game.svelte.ts';
   import Board from './Board.svelte';
+  import TeamTab from './TeamTab.svelte';
 
   let { code, onAct, onClose }: { code: string; onAct(action: Action): void; onClose(): void } = $props();
 
-  const TABS = { upgrades: 'Upgrades', scores: 'Scores' };
+  const TABS = { upgrades: 'Upgrades', team: 'Team', scores: 'Scores' };
   let tab = $state<keyof typeof TABS>('upgrades');
   const teamName = $derived(game.version && game.world ? game.world.teamName : '');
 
@@ -50,7 +51,9 @@
       <button aria-label="Close" onclick={onClose}>✕</button>
     </header>
 
-    {#if tab === 'scores'}
+    {#if tab === 'team'}
+      <TeamTab />
+    {:else if tab === 'scores'}
       <Board {code} {teamName} onRename={(name) => onAct({ t: 'name', name })} />
     {:else}
     <h2><span class="stellar">{view.stellar} stellar</span></h2>

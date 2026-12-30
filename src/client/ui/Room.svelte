@@ -4,15 +4,17 @@
   import type { Action, GameEvent } from '../../shared/types.ts';
   import { slotsOf } from '../../shared/buildings.ts';
   import { stellarGain } from '../../shared/prestige.ts';
-  import { play } from '../audio/sfx.ts';
+  import { chirp, play } from '../audio/sfx.ts';
   import { tension } from '../audio/synth.ts';
   import { game, onServerMsg, openRoom, serverNow, starlightNow } from '../lib/game.svelte.ts';
+  import { EMOTES } from '../lib/players.ts';
   import { ERROR_TEXT } from '../lib/messages.ts';
   import type { Net } from '../lib/net.ts';
   import { isReducedMotion, onSettings } from '../lib/settings.svelte.ts';
   import { Scene } from '../scene/Scene.ts';
   import Away from './Away.svelte';
   import Dock from './Dock.svelte';
+  import Social from './Social.svelte';
   import Settings from './Settings.svelte';
   import StructurePanel from './StructurePanel.svelte';
   import TopBar from './TopBar.svelte';
@@ -26,6 +28,26 @@
   let picked = $state<number | null>(null);
   let docked = $state(false);
   let reborn = $state(0);
+  let pinging = $state(false);
+  let emotes = $state<{ id: number; who: string; text: string }[]>([]);
+  let emoteSeq = 0;
+
+  $effect(() => {
+    scene?.setPinging(pinging);
+  });
+
+  function emoted(playerId: string, emote: number) {
+    const id = ++emoteSeq;
+    const who = game.world?.players[playerId]?.name ?? 'Someone';
+    emotes = [...emotes.slice(-3), { id, who, text: EMOTES[emote]! }];
+    setTimeout(() => (emotes = emotes.filter((e) => e.id !== id)), 2500);
+  }
+
+  function ping(star: number) {
+    pinging = false;
+    net?.ping(star);
+    if (game.me) scene?.ping(star, game.me);
+  }
   let hint = $state('');
   let net: Net | null = null;
 
@@ -76,6 +98,11 @@
     const stopListening = onServerMsg((msg: ServerMsg) => {
       if (msg.t === 'events') {
         waiting.push(...msg.events);
+      } else if (msg.t === 'ping') {
+        scene?.ping(msg.star, msg.playerId);
+        chirp(scene?.panAt(msg.star) ?? 0);
+      } else if (msg.t === 'emote') {
+        emoted(msg.playerId, msg.emote);
       } else if (msg.t === 'presence') {
         scene?.presence(msg);
       } else if (msg.t === 'welcome' || msg.t === 'world' || msg.t === 'delta') {
@@ -109,6 +136,7 @@
       reducedMotion: isReducedMotion(),
       lowPower,
       onAction: act,
+      onPing: ping,
       onPick: (structure) => {
         picked = structure;
         docked = false;
@@ -198,6 +226,19 @@
     {#if reborn > 0}<div class="rebirth" aria-hidden="true"></div>{/if}
   {/key}
 
+  <Social
+    {pinging}
+    onPinging={(on) => (pinging = on)}
+    onEmote={(emote) => {
+      net?.emote(emote);
+      if (game.me) emoted(game.me, emote);
+    }}
+  />
+
+  <ul class="emotes" aria-live="polite">
+    {#each emotes as e (e.id)}<li>{e.who} {e.text}</li>{/each}
+  </ul>
+
   <p class="toast" role="status" aria-live="polite">{toast || hint}</p>
 
   {#if game.fatal}
@@ -264,6 +305,7 @@
     .build[aria-expanded='true'] { display: none; }
     .room:has(:global(.sheet)) .upgrades:not([aria-expanded='true']) { display: none; }
     .upgrades[aria-expanded='true'] { display: none; }
+    .room:has(:global(.sheet)) :global(.social), .room:has(:global(.sheet)) .toast { display: none; }
   }
   .build.ready { border-color: var(--amber); }
   .count {
@@ -274,6 +316,16 @@
     font-family: var(--mono);
     font-size: 0.85rem;
   }
+  .emotes {
+    position: absolute;
+    top: 4.5rem;
+    left: 0.75rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    pointer-events: none;
+    font-size: 1.1rem;
+  }
   .status, .toast {
     position: absolute;
     left: 50%;
@@ -283,8 +335,8 @@
     color: var(--ice);
     pointer-events: none;
   }
-  .status { bottom: max(1rem, env(safe-area-inset-bottom)); }
-  .toast { z-index: 2; bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 2rem); color: var(--amber); }
+  .status { bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 3.5rem); }
+  .toast { z-index: 2; bottom: calc(max(1rem, env(safe-area-inset-bottom)) + 5rem); color: var(--amber); }
   .cover { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(11, 10, 26, 0.8); }
   .cover .panel { display: flex; flex-direction: column; gap: 0.75rem; padding: 1.25rem; text-align: center; }
 </style>
